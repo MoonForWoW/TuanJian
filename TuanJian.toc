@@ -1,10 +1,11 @@
-## Interface: 20506, 30405, 38002, 50504, 50505, 50506, 120000
+## Interface: 16001, 20506, 30405, 38002, 50504, 50505, 50506, 120000
 ## Title: <TuanJian> |cff00BFFF团减助手|r
 ## Notes: 插件命令：/TuanJian或/TJ
 ## IconTexture: Interface\AddOns\TuanJian\Media\icon\icon.png
 ## Author: 苍穹之霜
 ## SavedVariables: TuanJian
-## Version: 2.2.5
+## Version: 2.2.6
+## X-BiaoGe-Addon-ID: TuanJian
 
 Templates.xml
 Libs\embeds.xml

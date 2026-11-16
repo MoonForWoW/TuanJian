@@ -2635,5 +2635,6 @@ function TJ.ButtonIsInRight(self)
 end
 
 function TJ.IsLoadBiaoGe()
-    return C_AddOns.IsAddOnLoaded("BiaoGe") or C_AddOns.IsAddOnLoaded("BiaoGeX")
+    return _G.BG and _G.BG.OpenMapOptions
+    -- return C_AddOns.IsAddOnLoaded("BiaoGe") or C_AddOns.IsAddOnLoaded("BiaoGeX")
 end
