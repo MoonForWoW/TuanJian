@@ -1,0 +1,15 @@
+<Ui xmlns="http://www.blizzard.com/wow/ui/">
+    <Script file="Raid\HSforever\1.lua"/>
+    <Script file="Raid\HSforever\2.lua"/>
+    <Script file="Raid\HSforever\3.lua"/>
+    <Script file="Raid\HSforever\4.lua"/>
+    <Script file="Raid\HSforever\5.lua"/>
+    <Script file="Raid\HSforever\6.lua"/>
+    <Script file="Raid\HSforever\7.lua"/>
+    <Script file="Raid\HSforever\8.lua"/>
+    <Script file="Raid\HSforever\9.lua"/>
+    <Script file="Raid\HSforever\10.lua"/>
+    <Script file="Raid\HSforever\11.lua"/>
+    <Script file="Raid\HSforever\12.lua"/>
+    <Script file="Raid\HSforever\13.lua"/>
+</Ui>

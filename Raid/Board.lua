@@ -642,6 +642,7 @@ function TJ.CreateTimelineBoard(FB, bossIndex, plans)
             container:SetPoint("BOTTOMRIGHT", -10, 10)
             container:SetClipsChildren(true)
             local text = CreateFrame("EditBox", nil, container)
+            TJ.SetEditStickyFocus(text)
             text:SetPoint("TOPLEFT")
             text:SetSize(232, 1)
             text:SetMultiLine(true)
@@ -869,6 +870,7 @@ function TJ.CreateTimelineBoard(FB, bossIndex, plans)
     for _, key in ipairs(roleOrder) do
         local role = roles[key]
         local edit = CreateFrame("EditBox", nil, content, TJ.editTemplate)
+        TJ.SetEditStickyFocus(edit)
         board.roleEdits[key] = edit
         edit:SetSize(130, 20)
         edit:SetAutoFocus(false)
@@ -1196,6 +1198,7 @@ function TJ.CreateBoardSpellEdit(FB, bossIndex, id, v)
     local edits = child.all[titleIndex].edits
 
     local playerEdit = CreateFrame("EditBox", nil, title, TJ.editTemplate)
+    TJ.SetEditStickyFocus(playerEdit)
     do
         playerEdit:SetSize(100, 20)
         if #edits == 0 then
@@ -1292,6 +1295,7 @@ function TJ.CreateBoardSpellEdit(FB, bossIndex, id, v)
     end
 
     local spellEdit = CreateFrame("EditBox", nil, title, TJ.editTemplate)
+    TJ.SetEditStickyFocus(spellEdit)
     do
         spellEdit:SetSize(100, 20)
         spellEdit:SetPoint("TOPLEFT", playerEdit, "BOTTOMLEFT", 0, -0)

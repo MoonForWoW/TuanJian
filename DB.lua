@@ -40,7 +40,6 @@ BINDING_NAME_TUANJIAN = L["打开/关闭界面"]
 
 TJ = {}
 
-TJ.IsNewUI = true
 local ver = select(4, GetBuildInfo())
 do
     if ver < 20000 then
@@ -117,6 +116,11 @@ do
         tinsert(TJ.teamList, i .. L["队"])
     end
     ns.BiaoGeName = 'BiaoGeX'
+    if TJ.IsNewUI then
+        TJ.CloseButtonOffset = 0
+    else
+        TJ.CloseButtonOffset = 5
+    end
 end
 
 -- 事件
@@ -175,12 +179,16 @@ do
     TJ.realmName = GetRealmName()
     local realmName_chat = GetRealmName():gsub(" %- ", "")
 
-    function TJ.GFN(name)
-        if not name then return end
-        local name, realm = strsplit("-", name)
-        realm = realm or realmName_chat
-        return name .. "-" .. realm
-    end
+    TJ.GFN = TJ.IsForever and function(name)
+            if not name then return end
+            return name
+        end
+        or function(name)
+            if not name then return end
+            local name, realm = strsplit("-", name)
+            realm = realm or realmName_chat
+            return name .. "-" .. realm
+        end
 
     function TJ.GSN(name)
         if not name then return end
@@ -203,11 +211,11 @@ TJ.Init(function()
     local spFB = {}
 
     do
-        local function AddDB(FB, instanceID, phase, dispelPoint)
+        local function AddDB(FB, instanceID, phase, dispelPoint, shortName)
             local tbl = {
                 FB = FB,
                 ID = instanceID,
-                localName = GetRealZoneText(instanceID),
+                localName = shortName or GetRealZoneText(instanceID),
                 phase = phase,
             }
             tinsert(TJ.FBtbl, tbl)
@@ -267,6 +275,8 @@ TJ.Init(function()
             if BGDEBUG then
                 AddDB("ULDtitan", 603, "P6")
             end
+        elseif TJ.IsForever then
+            AddDB("HSforever", -100, "P1", nil, L['海加尔峰'])
         end
 
         function TJ.GetFB(FB)
@@ -519,6 +529,23 @@ TJ.Init(function()
                 AddDB("ULDtitan", { 756, 1143, }, L["尤格萨隆"], width, height)
                 AddDB("ULDtitan", { 757, 1130, }, L["奥尔加隆"], width, height)
             end
+        elseif TJ.IsForever then
+            TJ.defaultFB = "HSforever"
+            TJ.defaultBossIndex = 1
+
+            AddDB("HSforever", { 0, }, L["班达拉尔"], width, height, true)
+            AddDB("HSforever", { 0, }, L["迷时军团"], width, height, true)
+            AddDB("HSforever", { 0, }, L["老暮暗潜伏者"], width, height, true)
+            AddDB("HSforever", { 0, }, L["卡斯里斯"], width, height, true)
+            AddDB("HSforever", { 0, }, L["长者敏德雷尔"], width, height, true)
+            AddDB("HSforever", { 0, }, L["荆棘议会"], width, height, true)
+            AddDB("HSforever", { 0, }, L["荒野之王"], width, height, true)
+            AddDB("HSforever", { 0, }, L["腐朽古树"], width, height, true)
+            AddDB("HSforever", { 0, }, L["希尔维斯翠丝"], width, height, true)
+            AddDB("HSforever", { 0, }, L["加拉里斯"], width, height, true)
+            AddDB("HSforever", { 0, }, L["阿娜拉·寒风"], width, height, true)
+            AddDB("HSforever", { 0, }, L["追踪者静风"], width, height, true)
+            AddDB("HSforever", { 0, }, L["缚梦者尼苏斯"], width, height, true)
         end
     end
 
@@ -566,7 +593,7 @@ TJ.Init(function()
             "Interface\\Icons\\spell_shadow_shadowwordpain", -- 暗牧
         },
     }
-    if TJ.IsTBC or TJ.IsWLK then
+    if TJ.verLess3 then
         TJ.talentIcon.DEATHKNIGHT = {
             "Interface\\Icons\\Spell_Deathknight_BloodPresence", -- T
             "Interface\\Icons\\Spell_Deathknight_FrostPresence",
@@ -635,7 +662,7 @@ TJ.Init(function()
             { role = "DAMAGER", dps = 2, },
         },
     }
-    if TJ.IsTBC or TJ.IsWLK then
+    if TJ.verLess3 then
         TJ.talentToCombatRole.DEATHKNIGHT = {
             { role = "TANK", dps = 0, },
             { role = "DAMAGER", dps = 1, },

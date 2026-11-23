@@ -182,6 +182,7 @@ TJ.Init(function()
     end
 
     function TJ.UpdateDispelButton()
+        if TJ.IsForever then return end
         if not TJ.dispelButton then
             TJ.CreateDispelButton()
             TJ.CreateDispelFrame()
@@ -201,6 +202,7 @@ TJ.Init(function()
 
     local buttonWidth = 250
     function TJ.CreateDispelFrame()
+        if TJ.IsForever then return end
         local titleInfo = {
             { name = L["序号"], width = 30, },
             { name = L["玩家"], width = 90, },

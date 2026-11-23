@@ -103,18 +103,21 @@ function TJ.CreateTitle(FB, bossIndex, AutoFuc, icon, name,
     end
 
     TJ.OnEnterDelay(f, function(self)
+        if TJ.IsForever then return end
         f = TJ.combatFrameMany[1]
         if not (f and f:IsVisible()) then
             self:SetCombatFrame()
         end
     end, 0.1)
     TJ.OnLeaveDelay(f, function(self)
+        if TJ.IsForever then return end
         f = TJ.combatFrameMany[1]
         if f and not f.click then
             f:Hide()
         end
     end)
     f:HookScript("OnEnter", function(self)
+        if TJ.IsForever then return end
         if not self.ds then
             self.ds = f:CreateTexture()
             self.ds:SetAllPoints()
@@ -132,6 +135,7 @@ function TJ.CreateTitle(FB, bossIndex, AutoFuc, icon, name,
         end
     end)
     f:SetScript("OnMouseDown", function(self)
+        if TJ.IsForever then return end
         if info and info.castRecords then
             local castFrame = TJ.castRecordsFrame
             if castFrame and castFrame:IsShown() then
@@ -161,6 +165,7 @@ function TJ.CreateTitle(FB, bossIndex, AutoFuc, icon, name,
     end)
 
     function f:SetCombatFrame(click)
+        if TJ.IsForever then return end
         -- 施法记录包含输入框和筛选，点击时再打开，避免悬停抢焦点。
         if info and info.castRecords then
             if click then TJ.CreateCastRecordsFrame(self, nil, true) end
@@ -189,6 +194,11 @@ function TJ.CreateTitle(FB, bossIndex, AutoFuc, icon, name,
     end
 
     function f.Text:UpdateColor(callback)
+        if TJ.IsForever then
+            self:SetTextColor(1, 1, 1)
+            if callback then callback() end
+            return
+        end
         local event, eventInfo = TJ.GetCombatLogEvent()
         if eventInfo and eventInfo.titleColor and eventInfo.titleColor[self.owner.index] then
             if eventInfo.titleColor[self.owner.index] == 1 then
@@ -233,6 +243,7 @@ function TJ.CreateEdit(FB, bossIndex, name, index, list)
     local title = all[index].title
     local edits = all[index].edits
     local edit = CreateFrame("EditBox", nil, title, TJ.editTemplate)
+    TJ.SetEditStickyFocus(edit)
     edit:SetSize(100, editHeight)
     if #edits == 0 then
         edit:SetPoint("LEFT", title, "RIGHT", 10, 0)
@@ -363,6 +374,12 @@ function TJ.CreateEdit(FB, bossIndex, name, index, list)
 end
 
 function TJ.CreateSPTitle(FB, bossIndex, destNPCID, func)
+    if TJ.IsForever then
+        local parent = TJ.frame[FB][bossIndex]
+        parent.all = parent.all or {}
+        TJ.spChild[FB .. bossIndex] = {}
+        return
+    end
     -- 团减
     local info
     if TJ.IsWLK then
@@ -1159,6 +1176,7 @@ function TJ.SetAutoChoose()
         local edits = v.edits
         for i, vv in ipairs(edits) do
             vv.edit:SetText("")
+            vv.edit:SetCursorPosition(0)
         end
         if title.AutoFuc then
             title:AutoFuc()
@@ -1505,6 +1523,7 @@ local function UpdateCombatTitleText()
     title.tips:SetPoint("RIGHT", title, "RIGHT", -title.Text:GetUnboundedStringWidth() - 2, 0)
 end
 function TJ.UpdateTitleColor(FB, bossIndex)
+    if TJ.IsForever then return end
     if not TJ.raidMainFrame:IsVisible() then return end
     UpdateCombatTitleText()
     local FB = FB or TuanJian.FB

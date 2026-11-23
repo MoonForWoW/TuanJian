@@ -778,6 +778,7 @@ local function CreateWindow()
 end
 
 function TJ.CreateCastRecordsFrame(owner, updateTitleColor, click, processorKey, request)
+    if TJ.IsForever then return end
     local log = request and request.log or TJ.GetCombatLog()
     local events, eventInfo
     if request then events = request.events else events, eventInfo = TJ.GetCombatLogEvent() end

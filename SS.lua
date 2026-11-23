@@ -20,7 +20,7 @@ local IsAddOnLoaded = IsAddOnLoaded or C_AddOns.IsAddOnLoaded
 local logo = AddonName .. ': '
 
 TJ.Init(function()
-    if not TJ.IsWLK then return end
+    if not (TJ.IsForever or TJ.IsWLK) then return end
     local mainFrame = TJ.ssMainFrame
     local FB = "SS"
     local bossIndex = 1

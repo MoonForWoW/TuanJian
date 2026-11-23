@@ -536,6 +536,7 @@ local function CreateMoneyFrame(parent, button)
         t:SetJustifyH("RIGHT")
 
         local edit = CreateFrame("EditBox", nil, f, TJ.editTemplate)
+        TJ.SetEditStickyFocus(edit)
         edit:SetSize(f:GetWidth() - t:GetWidth() - 30, 20)
         edit:SetPoint("LEFT", t, "RIGHT", 5, 0)
         edit:SetText((TJ.ClearCode(parent:GetParent().titleName ..
@@ -560,6 +561,7 @@ local function CreateMoneyFrame(parent, button)
         t:SetJustifyH("RIGHT")
 
         local edit = CreateFrame("EditBox", nil, f, TJ.editTemplate)
+        TJ.SetEditStickyFocus(edit)
         edit:SetSize(f:GetWidth() - t:GetWidth() - 30, 20)
         edit:SetPoint("LEFT", t, "RIGHT", 5, 0)
         edit:SetNumeric(true)
@@ -1917,6 +1919,7 @@ local batch = 1000
 local batch2 = 1000
 
 function TJ.CreateCombatFrame(...)
+    if TJ.IsForever then return end
     local bt, processorKey, info, updateTitleColor, manyIndex, allInfo, click, isRefresh = ...
     if info and info.castRecords then
         TJ.CreateCastRecordsFrame(bt, updateTitleColor, click, processorKey)

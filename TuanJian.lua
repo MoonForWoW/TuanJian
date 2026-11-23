@@ -218,6 +218,7 @@ TJ.Init(function()
                 end
             elseif event == "CHAT_MSG_SYSTEM" then
                 local text = ...
+                if TJ.IsSecret(text) then return end
                 local leave = ERR_RAID_MEMBER_REMOVED_S:gsub("%%s", "(.+)")
                 local name = strmatch(text, leave)
                 if name then
@@ -411,13 +412,15 @@ TJ.Init(function()
         if TJ.canUseTips then
             local bt = TJ.Create_TabButton(TJ.raidMainFrameTabNum, L["战术"], TJ.raidMainFrame)
         end
-        local bt = TJ.Create_TabButton(TJ.raidTargetMainFrameTabNum, L["锁标"], TJ.raidTargetMainFrame)
-        local bt = TJ.Create_TabButton(TJ.tjMainFrameTabNum, TJ.IsTBC and L["个减"] or L["团减"], TJ.tjMainFrame)
+        if not TJ.IsForever then
+            local bt = TJ.Create_TabButton(TJ.raidTargetMainFrameTabNum, L["锁标"], TJ.raidTargetMainFrame)
+            local bt = TJ.Create_TabButton(TJ.tjMainFrameTabNum, TJ.IsTBC and L["个减"] or L["团减"], TJ.tjMainFrame)
+        end
         if TJ.IsMOP then
             local bt = TJ.Create_TabButton(TJ.dpsMainFrameTabNum, L["增伤"], TJ.dpsMainFrame)
             local bt = TJ.Create_TabButton(TJ.gjMainFrameTabNum, L["个减"], TJ.gjMainFrame)
         end
-        if TJ.IsWLK then
+        if TJ.IsForever or TJ.IsWLK then
             local bt = TJ.Create_TabButton(TJ.ssMainFrameTabNum, L["灵魂石"], TJ.ssMainFrame)
             local bt = TJ.Create_TabButton(TJ.buffMainFrameTabNum, L["BUFF"], TJ.buffMainFrame)
         end
@@ -496,6 +499,7 @@ TJ.Init(function()
         f:SetBackdropColor(.5, .5, .5, 0.5)
         TJ.spChild = f
         function f:UpdateSize()
+            if TJ.IsForever then self:Hide() return end
             local FB = TuanJian.FB
             local bossIndex = TuanJian.bossIndex
             self:ClearAllPoints()
@@ -506,7 +510,7 @@ TJ.Init(function()
         end
 
         -- 战斗分析
-        do
+        if not TJ.IsForever then
             local f = CreateFrame("Frame", nil, TJ.spChild, "BackdropTemplate")
             f:SetSize(150, 20)
             f:SetPoint("TOPLEFT", TJ.spChild, "TOPLEFT", 0, -5)
@@ -583,6 +587,7 @@ TJ.Init(function()
         dropDown.Text:SetJustifyH("LEFT")
         dropDown:SetScale(.85)
         TJ.logDropDown = dropDown
+        if TJ.IsForever then dropDown:Hide() end
 
         function dropDown:FormatText(v, i)
             return format("%s%s |cff808080(%s)|r",
@@ -592,6 +597,7 @@ TJ.Init(function()
         end
 
         LibBG:UIDropDownMenu_Initialize(dropDown, function(self, level)
+            if TJ.IsForever then return end
             local logs = {}
             for _, v in ipairs(TuanJian.combatLog) do
                 if v.FB == TuanJian.FB and v.bossIndex == TuanJian.bossIndex then
@@ -616,6 +622,7 @@ TJ.Init(function()
         end)
 
         function TJ.UpdateLogDropDown()
+            if TJ.IsForever then dropDown:Hide() return end
             local logs = {}
             for _, v in ipairs(TuanJian.combatLog) do
                 if v.FB == TuanJian.FB and v.bossIndex == TuanJian.bossIndex then
@@ -772,6 +779,11 @@ TJ.Init(function()
         end
 
         function TJ.LoadCombatLog(FB, bossIndex)
+            if TJ.IsForever then
+                TJ.combatLogIndex = nil
+                TJ.UpdateLogDropDown()
+                return
+            end
             FB = TuanJian.FB
             bossIndex = TuanJian.bossIndex
             TJ.combatLogIndex = nil
@@ -1420,7 +1432,10 @@ TJ.Init(function()
                     bt.talent:SetTexture(TJ.talentIcon[v.class][talent])
                     bt.talent:SetTexCoord(unpack(TJ.iconTexCoord))
                 else
-                    if v.combatRole == "TANK" then
+                    if TJ.IsForever then
+                        local role = (v.combatRole == "TANK" or v.combatRole == "HEALER") and v.combatRole or "DAMAGER"
+                        bt.talent:SetAtlas(GetMicroIconForRole(role), false)
+                    elseif v.combatRole == "TANK" then
                         bt.talent:SetAtlas("ui-lfg-roleicon-tank")
                     elseif v.combatRole == "HEALER" then
                         bt.talent:SetAtlas("ui-lfg-roleicon-healer")
@@ -1498,7 +1513,7 @@ TJ.Init(function()
                         else
                             local unit = "raid" .. i
                             if UnitName(unit) then
-                                if CheckInteractDistance(unit, 1) then
+                                if TJ.IsNewUI or CheckInteractDistance(unit, 1) then
                                     self.t = 0
                                     NotifyInspect(unit)
                                 else
@@ -1692,6 +1707,38 @@ TJ.Init(function()
                 talents = talents,
             }
         end
+        local function GetForeverInspectTalent()
+            local configID = Constants.TraitConsts.INSPECT_TRAIT_CONFIG_ID
+            local configInfo = C_Traits.GetConfigInfo(configID)
+            local treeID = configInfo and configInfo.treeIDs and configInfo.treeIDs[1]
+            if not treeID then return end
+            local displayInfos = C_Traits.GetGroupDisplayInfoByTreeID(treeID)
+            if not displayInfos or #displayInfos ~= 3 then return end
+            local groupIDs = {}
+            for i, info in ipairs(displayInfos) do
+                groupIDs[i] = info.groupID
+            end
+            local groupInfos = C_Traits.GetGroupCurrencyInfo(configID, groupIDs)
+            if not groupInfos then return end
+            local pointsByGroup = {}
+            for _, info in ipairs(groupInfos) do
+                local currency = info.currencyInfos and info.currencyInfos[1]
+                local spent = currency and currency.spent
+                if TJ.IsSecret(info.traitNodeGroupID) or TJ.IsSecret(spent) then return end
+                if info.traitNodeGroupID and type(spent) == "number" then
+                    pointsByGroup[info.traitNodeGroupID] = spent
+                end
+            end
+            local maxPoints, specIndex = 0, nil
+            -- 按暴雪天赋页的显示顺序对应三系，通过 groupID 匹配点数。
+            for i, groupID in ipairs(groupIDs) do
+                local points = pointsByGroup[groupID] or 0
+                if points >= maxPoints then
+                    maxPoints, specIndex = points, i
+                end
+            end
+            return specIndex
+        end
 
         local tbl = {}
         TJ.RegisterEvent("INSPECT_READY", function(self, event, guid)
@@ -1702,10 +1749,15 @@ TJ.Init(function()
             if tbl[name] and _time - tbl[name] <= 1 then return end
             tbl[name] = _time
             local specIndex
-            if TJ.verLess3 then
+            if TJ.IsForever then
+                -- 查看配置在 INSPECT_READY 后更新；读取失败时不覆盖已有天赋。
+                local ok, index = pcall(GetForeverInspectTalent)
+                if ok then specIndex = index end
+            elseif TJ.verLess3 then
                 local maxNum = 0
+                local talentGroup = GetActiveTalentGroup(true)
                 for i = 1, 3 do
-                    local num = select(5, GetTalentTabInfo(i, true, nil, GetActiveTalentGroup(true)))
+                    local num = select(5, GetTalentTabInfo(i, true, nil, talentGroup))
                     if num and num >= maxNum then
                         maxNum = num
                         specIndex = i
@@ -1847,7 +1899,12 @@ TJ.Init(function()
         t:SetPoint("LEFT", icon, "RIGHT", 0, -1)
         t:SetTextColor(0, .75, 1)
         t:SetText('TuanJian')
-        f:SetWidth(icon:GetWidth() + t:GetWidth())
+        function f:UpdateNameVisibility()
+            local showName = TuanJian.options.mainIconShowName ~= 0
+            t:SetShown(showName)
+            self:SetWidth(icon:GetWidth() + (showName and t:GetStringWidth() or 0))
+        end
+        f:UpdateNameVisibility()
     end
 end)
 

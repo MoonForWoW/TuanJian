@@ -78,6 +78,7 @@ TJ.Init(function()
         local edits = parent.all[titleIndex].edits
 
         local playerEdit = CreateFrame("EditBox", nil, title, TJ.editTemplate)
+        TJ.SetEditStickyFocus(playerEdit)
         do
             playerEdit:SetSize(100, 20)
             if #edits == 0 then
@@ -161,6 +162,7 @@ TJ.Init(function()
             function playerEdit:SetPlayer(v)
                 local r, g, b = GetClassColor(v.class)
                 self:SetText(TJ.GetIconAndName(v))
+                self:SetCursorPosition(0)
                 self:SetTextColor(r, g, b)
                 self.player = v.name
                 self.class = v.class
@@ -171,6 +173,7 @@ TJ.Init(function()
         end
 
         local spellEdit = CreateFrame("EditBox", nil, title, TJ.editTemplate)
+        TJ.SetEditStickyFocus(spellEdit)
         do
             spellEdit:SetSize(100, 20)
             spellEdit:SetPoint("TOPLEFT", playerEdit, "BOTTOMLEFT", 0, -0)

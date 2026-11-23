@@ -38,7 +38,7 @@
 		<!-- <FontString inherits="ChatFontNormal"/> -->
 	</EditBox>
 
-	<EditBox name="TuanJian_InputBoxTemplate" inherits="TuanJian_InputBoxScriptTemplate, TuanJian_InputBoxVisualTemplate" virtual="true">
+	<EditBox name="TuanJian_InputBoxTemplate" inherits="InputBoxScriptTemplate, InputBoxVisualTemplate" virtual="true">
 		<Scripts>
 			<OnLoad function="TuanJian_InputBoxTemplate_OnLoad"/>
 		</Scripts>
@@ -298,10 +298,3 @@
 		</Scripts>
 	</ScrollFrame>
 </Ui>
-
-<!-- 
-common-search-border-left
-common-search-border-right
-common-search-border-middle
-<Texture parentKey="Left" atlas="common-gray-button-entrybox-left" useAtlasSize="false">
- -->

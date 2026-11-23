@@ -11,6 +11,19 @@ local pt = print
 local r, g, b = GetClassColor(select(2, UnitClass("player")))
 local BG = TJ
 
+function TJ.IsSecret(value)
+    return issecretvalue and issecretvalue(value) or false
+end
+
+local editMixin = {}
+function editMixin:HasStickyFocus()
+    return true
+end
+
+function TJ.SetEditStickyFocus(edit)
+    edit.HasStickyFocus = editMixin.HasStickyFocus
+end
+
 local function Size(t)
     local s = 0
     for k, v in pairs(t) do
@@ -184,6 +197,11 @@ local function AddTexture(Texture, y, coord)
     end
     local tex = ""
     local coord = coord or ""
+    if TJ.IsForever and (Texture == "MAINTANK" or Texture == "TANK" or Texture == "HEALER" or Texture == "DAMAGER") then
+        -- 保留原生菜单的Micro-GroupFinder材质，尺寸随文本缩放。
+        local role = Texture == "MAINTANK" and "TANK" or Texture
+        return CreateAtlasMarkup(GetMicroIconForRole(role), 0, 0)
+    end
     if Texture == "MAINTANK" then -- 主坦克
         -- tex = "132064"
         return "|A:ui-lfg-roleicon-tank:0:0|a"
@@ -417,6 +435,14 @@ function TJ.CreateTitleBg(bt)
     return left, right
 end
 
+function TJ.CreateCloseButton(f, x, y, point)
+    f.CloseButton = CreateFrame("Button", nil, f, "UIPanelCloseButton")
+    f.CloseButton:SetPoint(point or "TOPRIGHT", x or TJ.CloseButtonOffset, y or TJ.CloseButtonOffset)
+    f.CloseButton:SetScript("OnClick", function(self)
+        f:Hide()
+    end)
+end
+
 function TJ.CreateMainFrame(name, titleText)
     local r, g, b = GetClassRGB(nil, "player")
     local f = CreateFrame("Frame", name, UIParent, "BackdropTemplate")
@@ -451,8 +477,7 @@ function TJ.CreateMainFrame(name, titleText)
     f.Bg:SetAllPoints()
     f.Bg:SetColorTexture(.01, .01, .01, .8)
 
-    f.CloseButton = CreateFrame("Button", nil, f, "UIPanelCloseButton")
-    f.CloseButton:SetPoint("TOPRIGHT", 5, 5)
+    TJ.CreateCloseButton(f)
     f.CloseButton:SetFrameLevel(f:GetFrameLevel() + 1)
 
     f.titleText = f:CreateFontString()
@@ -517,6 +542,7 @@ local function CreateButton(f, i)
     local width = 100
     local maxCow = 10
     local bt = CreateFrame("EditBox", nil, f, TJ.editTemplate)
+    TJ.SetEditStickyFocus(bt)
     bt:SetSize(width, 20)
     bt:SetAutoFocus(false)
     if i == 1 then
@@ -766,6 +792,7 @@ local function AddButton(owner, f, i, spellID)
     local width = 112
     local maxCow = 8
     local bt = CreateFrame("EditBox", nil, f, TJ.editTemplate)
+    TJ.SetEditStickyFocus(bt)
     bt:SetSize(width, 20)
     bt:SetAutoFocus(false)
     if i == 1 then
@@ -988,6 +1015,7 @@ function TJ.SetEditTextFormNum(v, title, num)
         edit.talent = TuanJian.talentInfo[v.name]
     else
         edit:SetText(v)
+        edit:SetCursorPosition(0)
     end
     return true
 end
@@ -1198,6 +1226,17 @@ do
             return 150000
         end
     end
+    local function GetDpsByMana(v)
+        if v.combatRole ~= "DAMAGER" or (v.class ~= "SHAMAN" and v.class ~= "DRUID") then return end
+        local threshold = GetMaxMana()
+        if not threshold then return end
+        local mana = UnitPowerMax(v.name, 0)
+        if TJ.IsSecret(mana) then return end
+        if not mana or mana <= 0 then return end
+        if mana < threshold then return 1 end
+        return 2
+    end
+
     function TJ.Istank(v)
         local talent = v.talent or TuanJian.talentInfo[v.name]
         if talent then
@@ -1205,7 +1244,7 @@ do
             if role == "TANK" then
                 return true
             elseif v.class == "DRUID" then
-                if TJ.IsWLK then
+                if TJ.verLess3 then
                     if talent == 2 and v.combatRole == "TANK" then
                         return true
                     end
@@ -1225,7 +1264,7 @@ do
             if role == "DAMAGER" then
                 return true
             elseif v.class == "DRUID" then
-                if TJ.IsWLK then
+                if TJ.verLess3 then
                     if talent == 2 and v.combatRole == "DAMAGER" then
                         return true
                     end
@@ -1246,14 +1285,14 @@ do
             if dps == 1 then
                 return true
             elseif v.class == "DRUID" then
-                if TJ.IsWLK then
+                if TJ.verLess3 then
                     if talent == 2 and v.combatRole == "DAMAGER" then
                         return true
                     end
                 end
             end
         else
-            if (v.class == "SHAMAN" or v.class == "DRUID") and UnitPowerMax(v.name, 0) < GetMaxMana() and v.combatRole == "DAMAGER" then
+            if GetDpsByMana(v) == 1 then
                 return true
             end
             if v.role ~= "MAINTANK" and v.combatRole == "DAMAGER" and
@@ -1272,7 +1311,7 @@ do
                 return true
             end
         else
-            if (v.class == "SHAMAN" or v.class == "DRUID") and (UnitPowerMax(v.name, 0) >= GetMaxMana() and v.combatRole == "DAMAGER") then
+            if GetDpsByMana(v) == 2 then
                 return true
             end
             if v.role ~= "MAINTANK" and v.combatRole == "DAMAGER" and
@@ -1678,6 +1717,7 @@ do
         local child
         if isEdit then
             child = CreateFrame("EditBox", nil, scroll)
+            TJ.SetEditStickyFocus(child)
             child:SetWidth(scroll:GetWidth())
             child:SetHeight(scroll:GetHeight())
             child:SetAutoFocus(false)

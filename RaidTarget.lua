@@ -75,6 +75,7 @@ TJ.Init(function()
         tinsert(icons, tex)
 
         local edit = CreateFrame("EditBox", nil, mainFrame, TJ.editTemplate)
+        TJ.SetEditStickyFocus(edit)
         edit:SetSize(130, 20)
         edit:SetPoint("LEFT", tex, "RIGHT", 20, 0)
         edit:SetAutoFocus(false)
@@ -90,6 +91,7 @@ TJ.Init(function()
 
         function edit:Set(v)
             self:SetText(TJ.GetIconAndName(v))
+            self:SetCursorPosition(0)
             local r, g, b = GetClassColor(v.class)
             self:SetTextColor(r, g, b)
             self.player = v.name
@@ -338,7 +340,7 @@ TJ.Init(function()
 end)
 
 -- 自动标记
-do
+if not TJ.IsNewUI then
     TJ.autoRaidTargetIcon1 = {
         [1] = true, -- 星星
         [2] = true, -- 大饼
@@ -437,7 +439,8 @@ do
         "|T" .. tex .. ":0:0:0:0:100:100:50:75:25:50" .. "|t",
         "|T" .. tex .. ":0:0:0:0:100:100:75:100:25:50" .. "|t",
     }
-    GameTooltip:HookScript("OnTooltipSetUnit", function(self)
+    local function OnTooltipSetUnit(self)
+        if self ~= GameTooltip then return end
         local guid = UnitGUID(unit)
         if TuanJian.options.autoRaidTarget == 1 and TJ.IsLeader()
             and (TJ.setRTinCombat or not InCombatLockdown()) and guid and not UnitIsDead(unit) then
@@ -457,5 +460,12 @@ do
                 end
             end
         end
-    end)
+    end
+
+    if TooltipDataProcessor and TooltipDataProcessor.AddTooltipPostCall
+        and Enum and Enum.TooltipDataType and Enum.TooltipDataType.Unit then
+        TooltipDataProcessor.AddTooltipPostCall(Enum.TooltipDataType.Unit, OnTooltipSetUnit)
+    elseif GameTooltip:HasScript("OnTooltipSetUnit") then
+        GameTooltip:HookScript("OnTooltipSetUnit", OnTooltipSetUnit)
+    end
 end

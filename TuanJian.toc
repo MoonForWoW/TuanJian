@@ -4,7 +4,7 @@
 ## IconTexture: Interface\AddOns\TuanJian\Media\icon\icon.png
 ## Author: 苍穹之霜
 ## SavedVariables: TuanJian
-## Version: 2.2.6
+## Version: 2.3.0
 ## X-BiaoGe-Addon-ID: TuanJian
 
 Templates.xml
@@ -27,6 +27,8 @@ Raid\ZUGtitan\embeds.xml
 Raid\SWtitan\embeds.xml
 Raid\ULDtitan\embeds.xml
 Raid\SOO\embeds.xml
+Raid\HSforever\embeds.xml
+
 Raid\spell.lua
 Raid\Resistance.lua
 Raid\RaidFunc.lua

@@ -351,7 +351,7 @@ function TJ.InitOptions()
         h = h + 30
     end
     -- 自动标记小怪
-    do
+    if not TJ.IsNewUI then
         local name = "autoRaidTarget"
         TJ.options[name .. "reset"] = 1
         TuanJian.options[name] = TuanJian.options[name] or TJ.options[name .. "reset"]
@@ -380,8 +380,8 @@ function TJ.InitOptions()
                 ns.SendSystemMessage(L["已重置全部标记。"])
             end
         end)
+        h = h + 30
     end
-    h = h + 30
     -- 自动更改团员战斗职责
     do
         local name = "autoSetRaidCombatRole"
@@ -473,9 +473,9 @@ function TJ.InitOptions()
             end)
         end)
     end
-    h = h + 30
     -- 进本自动清空历史数据
-    do
+    if not TJ.IsForever then
+        h = h + 30
         local name = "autoClear"
         TJ.options[name .. "reset"] = 1
         TuanJian.options[name] = TuanJian.options[name] or TJ.options[name .. "reset"]
@@ -567,9 +567,9 @@ function TJ.InitOptions()
             end
         end)
     end
-    h = h + 30
     -- BOSS战成功后弹出界面
-    do
+    if not TJ.IsForever then
+        h = h + 30
         local name = "showUIAfterKillBossSuccess"
         TJ.options[name .. "reset"] = 0
         TuanJian.options[name] = TuanJian.options[name] or TJ.options[name .. "reset"]
@@ -579,9 +579,7 @@ function TJ.InitOptions()
         }
         local f = O.CreateCheckButton(name, (L["BOSS战成功后弹出界面"]), optionFrame, 30, height - h, ontext)
         TJ.options["button" .. name] = f
-    end
-    -- BOSS战失败后弹出界面
-    do
+        -- BOSS战失败后弹出界面
         local name = "showUIAfterKillBossFalse"
         TJ.options[name .. "reset"] = 0
         TuanJian.options[name] = TuanJian.options[name] or TJ.options[name .. "reset"]
@@ -614,6 +612,7 @@ function TJ.InitOptions()
         local keywordName = "autoInviteKeyword"
         TuanJian.options[keywordName] = TuanJian.options[keywordName] or "123"
         local edit = CreateFrame("EditBox", nil, f, TJ.editTemplate)
+        TJ.SetEditStickyFocus(edit)
         edit:SetSize(100, 25)
         edit:SetPoint("LEFT", f.Text, "RIGHT", 10, 0)
         edit:SetAutoFocus(false)
@@ -679,41 +678,76 @@ function TJ.InitOptions()
             L["显示悬浮框"],
         })
         f:HookScript("OnClick", function(self)
-            TJ.MainIcon:SetShown(self:GetChecked())
+            if TJ.MainIcon then TJ.MainIcon:SetShown(self:GetChecked()) end
         end)
+
+        local more = CreateFrame("Button", nil, optionFrame)
+        more:SetNormalFontObject(TJ.FontGold15)
+        more:SetHighlightFontObject(TJ.FontWhite15)
+        more:SetText(L["更多选项"])
+        more:SetSize(more:GetFontString():GetStringWidth() + 10, 25)
+        more:SetPoint("LEFT", f.Text, "RIGHT", 10, 0)
+        SetParent(more, "mainIcon")
+
+        local mainIconOptions = CreateFrame("Frame", nil, more, "BackdropTemplate")
+        mainIconOptions:SetSize(300, 120)
+        mainIconOptions:SetPoint("TOPLEFT", more, "BOTTOMLEFT", 5, -5)
+        mainIconOptions:SetFrameLevel(optionFrame:GetFrameLevel() + 20)
+        mainIconOptions:SetClampedToScreen(true)
+        mainIconOptions:SetBackdrop({
+            bgFile = "Interface/ChatFrame/ChatFrameBackground",
+            edgeFile = "Interface/Tooltips/UI-Tooltip-Border",
+            edgeSize = 16,
+            insets = { left = 3, right = 3, top = 3, bottom = 3 },
+        })
+        mainIconOptions:SetBackdropColor(0, 0, 0, .95)
+        mainIconOptions:SetBackdropBorderColor(.5, .5, .5)
+        mainIconOptions:EnableMouse(true)
+        mainIconOptions:Hide()
+
+        local close = CreateFrame("Button", nil, mainIconOptions, "UIPanelCloseButton")
+        close:SetPoint("TOPRIGHT", -2, -2)
+        close:SetScript("OnClick", function() mainIconOptions:Hide() end)
+        more:SetScript("OnClick", function()
+            mainIconOptions:SetShown(not mainIconOptions:IsShown())
+            TJ.PlaySound(1)
+        end)
+        more:SetScript("OnHide", function() mainIconOptions:Hide() end)
 
         local name = "mainIconScale"
         TJ.options[name .. "reset"] = 1
         TuanJian.options[name] = tonumber(TuanJian.options[name]) or TJ.options[name .. "reset"]
-        local slider, f = O.CreateSlider(name, L["缩放"], optionFrame, .5, 1.5, .01, 30, -h, nil, 70, true)
-        SetParent(f, "mainIcon")
+        local slider, f = O.CreateSlider(name, L["悬浮框缩放："], mainIconOptions, .5, 1.5, .01, 10, -5, {
+            L["悬浮框缩放"] .. L["|cff808080（右键还原设置）|r"],
+            L["调整悬浮框UI的大小。"],
+        }, 70, nil)
+        f:EnableMouse(true)
         slider:HookScript("OnValueChanged", function(self, value)
             if TJ.MainIcon then
                 TJ.MainIcon:SetScale(value)
             end
         end)
         f:ClearAllPoints()
-        f:SetPoint('LEFT', TJ.options['buttonmainIcon'].Text, 'RIGHT', 20, 0)
+        f:SetPoint("TOPLEFT", mainIconOptions, "TOPLEFT", 10, -5)
 
         local name = "mainIconFrameLevel"
         TJ.options[name .. "reset"] = "HIGH"
         TuanJian.options[name] = TuanJian.options[name] or TJ.options[name .. "reset"]
-        local f = CreateFrame("Frame", nil, f)
+        local f = CreateFrame("Frame", nil, mainIconOptions)
         f:SetSize(20, 20)
-        f:SetPoint("LEFT", slider, "RIGHT", 80, 0)
+        f:SetPoint("TOPLEFT", mainIconOptions, "TOPLEFT", 10, -47)
         local t = f:CreateFontString()
         t:SetFont(BIAOGE_TEXT_FONT, 15, "OUTLINE")
         t:SetPoint("CENTER")
         t:SetTextColor(1, 1, 1)
-        t:SetText(L["层级："])
+        t:SetText(L["悬浮框层级："])
         f:SetWidth(t:GetStringWidth())
-        local dropDown = LibBG:Create_UIDropDownMenu(nil, optionFrame)
+        local dropDown = LibBG:Create_UIDropDownMenu(nil, mainIconOptions)
         dropDown:SetPoint("LEFT", f, "RIGHT", 5, 0)
-        dropDown:SetWidth(90)
+        dropDown:SetWidth(120)
         LibBG:UIDropDownMenu_SetText(dropDown, TuanJian.options[name])
         LibBG:UIDropDownMenu_SetAnchor(dropDown, 0, 0, "TOP", dropDown, "BOTTOM")
         TJ.options["button" .. name] = dropDown
-        SetParent(dropDown, "mainIcon")
         LibBG:UIDropDownMenu_Initialize(dropDown, function(self, level)
             for _, text in ipairs({ "BACKGROUND", "LOW", "MEDIUM", "HIGH", "DIALOG", "FULLSCREEN", "FULLSCREEN_DIALOG", "TOOLTIP" }) do
                 local info = LibBG:UIDropDownMenu_CreateInfo()
@@ -728,6 +762,19 @@ function TJ.InitOptions()
                 info.checked = TuanJian.options[name] == text
                 LibBG:UIDropDownMenu_AddButton(info)
             end
+        end)
+
+        local name = "mainIconShowName"
+        TJ.options[name .. "reset"] = 1
+        if TuanJian.options[name] == nil then
+            TuanJian.options[name] = TJ.options[name .. "reset"]
+        end
+        local check = O.CreateCheckButton(name, L["悬浮框显示插件名字"], mainIconOptions, 5, -80, {
+            L["悬浮框显示插件名字"],
+            L["取消勾选后，悬浮框仅显示插件图标"],
+        })
+        check:HookScript("OnClick", function()
+            if TJ.MainIcon then TJ.MainIcon:UpdateNameVisibility() end
         end)
     end
     h = h + 40
@@ -774,9 +821,9 @@ function TJ.InitOptions()
             end
         end)
     end
-    h = h + 30
     -- 战斗分析保存数量
-    do
+    if not TJ.IsForever then
+        h = h + 30
         local name = "saveLogCount"
         TJ.options[name .. "reset"] = 1
         TuanJian.options[name] = TuanJian.options[name] or TJ.options[name .. "reset"]
@@ -792,9 +839,9 @@ function TJ.InitOptions()
             TJ.ClearOutCombatLog()
         end)
     end
-    h = h + 30
     -- 战斗分析缓存数量
-    do
+    if not TJ.IsForever then
+        h = h + 30
         local name = "combatLogCacheCount"
         TJ.options[name .. "reset"] = 3
         TuanJian.options[name] = TuanJian.options[name] or TJ.options[name .. "reset"]

@@ -213,6 +213,7 @@ TJ.Init(function()
             TJ.HookScrollBarShowOrHide(scroll)
             local edit
             edit = CreateFrame("EditBox", nil, scroll)
+            TJ.SetEditStickyFocus(edit)
             edit:SetWidth(scroll:GetWidth())
             edit:SetAutoFocus(false)
             edit:EnableMouse(true)

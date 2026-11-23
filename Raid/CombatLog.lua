@@ -1,4 +1,4 @@
-﻿local AddonName, ns = ...
+local AddonName, ns = ...
 
 local LibBG = ns.LibBG
 local L = ns.L
@@ -24,6 +24,82 @@ local newLog, newEvent, newTime
 TJ.combatLogEvent = {}
 TJ.boardEvent = {}
 local boardEvent = TJ.boardEvent
+
+function TJ.ClearBoss(FB, bossIndex)
+    FB = FB or TuanJian.FB
+    bossIndex = bossIndex or TuanJian.bossIndex
+    TJ.LoadBoss(FB, bossIndex, true)
+    TJ.ClearQuest(FB, bossIndex)
+    TJ.ClearBoard(FB, bossIndex)
+    TJ.ClearMap(FB, bossIndex)
+end
+
+local notCheckMaxPlayer = TJ.verOver4
+local needCheck
+TJ.RegisterEvent("RAID_INSTANCE_WELCOME", function(self, event, ...)
+    if TuanJian.options["autoClear"] ~= 1 then return end
+    needCheck = true
+    RequestRaidInfo()
+end)
+TJ.RegisterEvent("UPDATE_INSTANCE_INFO", function()
+    if needCheck then
+        needCheck = nil
+        After(3, function()
+            local _, _, _, _, maxPlayers, _, _, instanceID = GetInstanceInfo()
+            local FB
+            for _, v in pairs(TJ.FBinfo) do
+                if v.ID == instanceID then
+                    FB = v.FB
+                    break
+                end
+            end
+            if not (FB and IsInInstance()) then return end
+
+            -- 如果有CD则不清空
+            for i = 1, GetNumSavedInstances() do
+                local _, _, _, _, locked, _, _, _, _maxPlayers, _, _, _, _, _instanceID = GetSavedInstanceInfo(i)
+                if locked and (instanceID == _instanceID)
+                    and (notCheckMaxPlayer or maxPlayers == _maxPlayers)
+                then
+                    return
+                end
+            end
+
+            -- 战斗数据数量大于1个时才清空
+            local hasCount = 0
+            local bossCount = {}
+            for i, v in ipairs(TuanJian.combatLog) do
+                if v.FB == FB and not bossCount[v.bossIndex] then
+                    bossCount[v.bossIndex] = true
+                    hasCount = hasCount + 1
+                end
+            end
+
+            if #TJ.FBinfo[FB] > 1 or hasCount > 1 then
+                TJ.ClearCombatLog(FB)
+                for bossIndex in ipairs(TJ.FBinfo[FB]) do
+                    TJ.ClearTitleColor(FB, bossIndex)
+                end
+                ns.SendSystemMessage(L["已清空本副本的历史战斗分析。"])
+            end
+        end)
+    end
+end)
+
+if TJ.IsForever then
+    -- 无限服仅保留爆发药水监控的开战和战后重置。
+    TJ.RegisterEvent("ENCOUNTER_START", function()
+        if TJ.StartBurstPotionMonitor then
+            TJ.StartBurstPotionMonitor()
+        end
+    end)
+    TJ.RegisterEvent("ENCOUNTER_END", function()
+        if TJ.ScheduleBurstPotionMonitorReset then
+            TJ.ScheduleBurstPotionMonitorReset()
+        end
+    end)
+    return
+end
 
 local cacheAccess = 0
 local function TouchCombatLogCache(entry)
@@ -299,7 +375,6 @@ function TJ.ENCOUNTER_START(self, event, bossID, bossName, difficultyID, groupSi
         TouchCombatLogCache(TJ.combatLogEvent[newTime])
 
         TJ.ClearOutCombatLog()
-
         local frame = TJ.frame[FB][bossIndex]
         if frame.autoRT then
             TJ.setRTinCombat = TuanJian.options[frame.autoRT] == 1
@@ -822,7 +897,7 @@ do
         end
         if not TJ.startTime and select(8, GetInstanceInfo()) == 603 then
             if msg and (msg:find("我不是来这里跟你们打架的", 1, true)
-                or msg:find("如果我的分析结果表明", 1, true)) then
+                    or msg:find("如果我的分析结果表明", 1, true)) then
                 TJ.algalonFirstPull = true
             end
         end
@@ -1237,64 +1312,3 @@ do
     end
 end
 
-function TJ.ClearBoss(FB, bossIndex)
-    FB = FB or TuanJian.FB
-    bossIndex = bossIndex or TuanJian.bossIndex
-    TJ.LoadBoss(FB, bossIndex, true)
-    TJ.ClearQuest(FB, bossIndex)
-    TJ.ClearBoard(FB, bossIndex)
-    TJ.ClearMap(FB, bossIndex)
-end
-
--- 自动清空数据
-local notCheckMaxPlayer = TJ.verOver4
-local needCheck
-TJ.RegisterEvent("RAID_INSTANCE_WELCOME", function(self, event, ...)
-    if TuanJian.options["autoClear"] ~= 1 then return end
-    needCheck = true
-    RequestRaidInfo()
-end)
-TJ.RegisterEvent("UPDATE_INSTANCE_INFO", function()
-    if needCheck then
-        needCheck = nil
-        After(3, function()
-            local _, _, _, _, maxPlayers, _, _, instanceID = GetInstanceInfo()
-            local FB
-            for _, v in pairs(TJ.FBinfo) do
-                if v.ID == instanceID then
-                    FB = v.FB
-                    break
-                end
-            end
-            if not (FB and IsInInstance()) then return end
-
-            -- 如果有CD则不清空
-            for i = 1, GetNumSavedInstances() do
-                local _, _, _, _, locked, _, _, _, _maxPlayers, _, _, _, _, _instanceID = GetSavedInstanceInfo(i)
-                if locked and (instanceID == _instanceID)
-                    and (notCheckMaxPlayer or maxPlayers == _maxPlayers)
-                then
-                    return
-                end
-            end
-
-            -- 战斗数据数量大于1个时才清空
-            local hasCount = 0
-            local bossCount = {}
-            for i, v in ipairs(TuanJian.combatLog) do
-                if v.FB == FB and not bossCount[v.bossIndex] then
-                    bossCount[v.bossIndex] = true
-                    hasCount = hasCount + 1
-                end
-            end
-
-            if #TJ.FBinfo[FB] > 1 or hasCount > 1 then
-                TJ.ClearCombatLog(FB)
-                for bossIndex in ipairs(TJ.FBinfo[FB]) do
-                    TJ.ClearTitleColor(FB, bossIndex)
-                end
-                ns.SendSystemMessage(L["已清空本副本的历史战斗分析。"])
-            end
-        end)
-    end
-end)

@@ -24,6 +24,7 @@ function TJ.InitThanksPage()
         "仙慕",
         "lumos",
         "爱发电用户_6eb19",
+        "时光I在云间你的主任",
         "时光II取胜团东哥",
         "正能量的面包鸡",
         "爱发电用户_8b768",
@@ -45,6 +46,7 @@ function TJ.InitThanksPage()
 
     local url = "https://afdian.com/a/wow_biaoge"
     local edit = CreateFrame("EditBox", nil, frame, TJ.editTemplate)
+    TJ.SetEditStickyFocus(edit)
     edit:SetSize(280, 22)
     edit:SetPoint("LEFT", footer, "RIGHT", 8, 0)
     edit:SetAutoFocus(false)

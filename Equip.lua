@@ -233,19 +233,22 @@ TJ.Init(function()
         tmpTex = btA.master:GetTexture()
         btA.master:SetTexture(btB.master:GetTexture())
         btB.master:SetTexture(tmpTex)
+        for _, bt in ipairs({ btA, btB }) do
+            bt:UpdateMasterPosition()
+        end
 
         local btATex = btA.talent:GetTexture()
         local btAAtlas = btA.talent:GetAtlas()
         local btBTex = btB.talent:GetTexture()
         local btBAtlas = btB.talent:GetAtlas()
-        if btBTex and btBTex ~= 5171843 then
+        if btBTex and (btBTex ~= 5171843 and btBTex ~= 8373329) then
             btA.talent:SetTexture(btBTex)
             btA.talent:SetTexCoord(unpack(TJ.iconTexCoord))
         else
             btA.talent:SetAtlas(btBAtlas)
             btA.talent:SetTexCoord(0, 1, 0, 1)
         end
-        if btATex and btATex ~= 5171843 then
+        if btATex and (btATex ~= 5171843 and btATex ~= 8373329) then
             btB.talent:SetTexture(btATex)
             btB.talent:SetTexCoord(unpack(TJ.iconTexCoord))
         else
@@ -266,6 +269,15 @@ TJ.Init(function()
 
     local btMixin = {}
     do
+        function btMixin:UpdateMasterPosition()
+            self.master:ClearAllPoints()
+            if self.icon:GetTexture() then
+                self.master:SetPoint("LEFT", self.icon, "RIGHT", 0, 0)
+            else
+                self.master:SetPoint("CENTER", self, "TOPLEFT", 2, -2)
+            end
+        end
+
         function btMixin:Reset()
             self.unit = nil
             self.name = nil
@@ -303,14 +315,12 @@ TJ.Init(function()
                 end
                 if isML then
                     self.master:SetTexture("Interface/GroupFrame/UI-Group-MasterLooter")
-                    self.master:ClearAllPoints()
-                    if self.icon:GetTexture() then
-                        self.master:SetPoint("LEFT", self.icon, "RIGHT", 0, 0)
-                    else
-                        self.master:SetPoint("CENTER", self, "TOPLEFT", 2, -2)
-                    end
+                    self:UpdateMasterPosition()
                 end
-                if combatRole == "TANK" then
+                if TJ.IsForever then
+                    local role = (combatRole == "TANK" or combatRole == "HEALER") and combatRole or "DAMAGER"
+                    self.talent:SetAtlas(GetMicroIconForRole(role), false)
+                elseif combatRole == "TANK" then
                     self.talent:SetAtlas("ui-lfg-roleicon-tank")
                 elseif combatRole == "HEALER" then
                     self.talent:SetAtlas("ui-lfg-roleicon-healer")
@@ -388,6 +398,7 @@ TJ.Init(function()
 
         function btMixin:OnMouseDown(button)
             if button == "RightButton" and self.unit then
+                if TJ.IsForever and InCombatLockdown() then return end
                 EQUIP_MENU_UNIT = self.unit
                 CompactUnitFrame_OpenMenu(self, self.unit)
                 EQUIP_MENU_UNIT = nil
@@ -1267,7 +1278,7 @@ TJ.Init(function()
     end
 
     -- 团队增伤覆盖
-    if TJ.IsWLK then
+    if TJ.IsWLK or TJ.IsForever then
         local YES = 1
         local MAYBE = 2
 
@@ -1333,8 +1344,12 @@ TJ.Init(function()
             return true, false
         end
 
-        local function MatchProvider(v, provider)
+        local function MatchProvider(v, provider, classCounts)
             if v.class ~= provider.class then return end
+            if provider.requiredCount then
+                return classCounts[v.class] >= provider.requiredCount and YES or MAYBE
+            end
+            if provider.match then return provider.match(v) end
             if not provider.talents then
                 return YES
             end
@@ -1408,13 +1423,78 @@ TJ.Init(function()
             return text:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")
         end
 
+        local foreverEntries
+        if TJ.IsForever then
+            local function Source(class, label, requiredCount, match)
+                return { class = class, label = ClassSource(class, label), requiredCount = requiredCount, match = match }
+            end
+            local function Blessing(label, requiredCount)
+                local provider = Source("PALADIN", label, requiredCount)
+                provider.note = L["一名圣骑士时优先显示王者祝福，力量和智慧待确认；两名及以上时三项均高亮。"]
+                return provider
+            end
+            local function Entry(spellID, text, ...)
+                local labels = {}
+                local providers = { ... }
+                for _, provider in ipairs(providers) do
+                    tinsert(labels, provider.label)
+                end
+                return { spellID = spellID, text = text, source = table.concat(labels, "／"), providers = providers }
+            end
+            local function MatchTallstrider(v)
+                local index = TJ.raidRosterName[v.name]
+                if not index then return MAYBE end
+                local _, familyID = UnitCreatureFamily("raidpet" .. index)
+                if TJ.IsSecret(familyID) then return MAYBE end
+                if familyID == 12 then return YES end -- 陆行鸟
+                if not familyID then return MAYBE end
+            end
+            local function MatchCritAura(v)
+                local talent = TuanJian.talentInfo[v.name]
+                if not talent then return MAYBE end
+                if talent == 1 or talent == 2 then return YES end
+            end
+
+            local graceOfAir = Source("SHAMAN", L["萨满-风之优雅图腾"], 2)
+            local windfury = Source("SHAMAN", L["萨满-风怒图腾"], 2)
+            graceOfAir.note = L["风怒和风之优雅都占空气图腾位，两名萨满可同时提供。"]
+            windfury.note = graceOfAir.note
+            local recklessness = Source("WARLOCK", L["术士-鲁莽诅咒"], 2)
+            local elements = Source("WARLOCK", L["术士-元素诅咒"], 2)
+            elements.note = L["一名术士对同一目标只能维持一种诅咒，两名术士可同时提供鲁莽和元素。"]
+            recklessness.note = elements.note
+            foreverEntries = {
+                {
+                    Entry(11597, L["护甲-2250"], Source("WARRIOR", L["战士-破甲攻击"]), Source("ROGUE", L["盗贼-破甲"])),
+                    Entry(9907, L["护甲-505"], Source("DRUID", L["德鲁伊-精灵之火"]), recklessness,
+                        Source("HUNTER", L["猎人(陆行鸟)-尘雾之云"], nil, MatchTallstrider)),
+                    Entry(25289, L["近战攻强+139"], Source("WARRIOR", L["战士-战斗怒吼"])),
+                    Entry(25916, L["近战攻强+133"], Blessing(L["圣骑士-强效力量祝福"], 2)),
+                    Entry(25361, L["力量+53"], Source("SHAMAN", L["萨满-大地之力图腾"])),
+                    Entry(25359, L["敏捷+89"], graceOfAir),
+                    Entry(10614, L["风怒"], windfury),
+                },
+                {
+                    Entry(1311680, L["法术易伤+10%"], elements),
+                    Entry(23028, L["智力+31"], Source("MAGE", L["法师-奥术光辉"])),
+                    Entry(27681, L["精神+40"], Source("PRIEST", L["牧师-精神祷言"])),
+                    Entry(25918, L["回蓝+40"], Blessing(L["圣骑士-强效智慧祝福"], 2)),
+                },
+                {
+                    Entry(17007, L["暴击+3%"], Source("DRUID", L["野德-兽群领袖 / 鸟德-枭兽光环"], nil, MatchCritAura)),
+                    Entry(25898, L["全属性+10%"], Blessing(L["圣骑士-强效王者祝福"], 1)),
+                    Entry(21850, L["全属性+16"], Source("DRUID", L["德鲁伊-野性赐福"])),
+                },
+            }
+        end
+
         local buffGroups = {
             {
                 title = L["物理"],
                 color = { 1, .55, .2 },
                 x = 5,
                 headerY = -35,
-                entries = {
+                entries = foreverEntries and foreverEntries[1] or {
                     {
                         spellID = 53138,
                         text = L["10%攻强"],
@@ -1463,9 +1543,9 @@ TJ.Init(function()
             {
                 title = L["法系"],
                 color = { .35, .7, 1 },
-                x = 152,
+                x = 162,
                 headerY = -35,
-                entries = {
+                entries = foreverEntries and foreverEntries[2] or {
                     {
                         spellID = 47240,
                         text = L["法强"],
@@ -1516,7 +1596,7 @@ TJ.Init(function()
                 color = { .45, 1, .45 },
                 x = 5,
                 headerY = -295,
-                entries = {
+                entries = foreverEntries and foreverEntries[3] or {
                     {
                         spellID = 31869,
                         text = L["3%伤害"],
@@ -1556,12 +1636,12 @@ TJ.Init(function()
             tinsert(tbl, v)
         end
 
-        local function Evaluate(entry)
+        local function Evaluate(entry, classCounts)
             local confirmed, possible = {}, {}
             local confirmedCache, possibleCache = {}, {}
             for _, v in ipairs(TJ.raidRosterInfo) do
                 for _, provider in ipairs(entry.providers) do
-                    local result = MatchProvider(v, provider)
+                    local result = MatchProvider(v, provider, classCounts)
                     if result == YES then
                         AddMember(confirmed, confirmedCache, v)
                         break
@@ -1599,7 +1679,7 @@ TJ.Init(function()
             frame:ClearAllPoints()
             frame:SetPoint("TOPLEFT", TJ.MainFrame, "TOPRIGHT", 1, 0)
             frame:SetPoint("BOTTOMLEFT", TJ.MainFrame, "BOTTOMRIGHT", 1, 0)
-            frame:SetWidth(300)
+            frame:SetWidth(320)
             local r, g, b = ns.GetClassRGB(nil, "player")
             frame:SetBackdropBorderColor(r, g, b, TJ.borderAlpha)
             frame:EnableMouse(true)
@@ -1613,16 +1693,30 @@ TJ.Init(function()
             frame.rows = {}
         end
 
+        local function UpdateRowBackground(row)
+            if row.isHovered then
+                if row.hasBuff then
+                    row:SetBackdropColor(0, .6, .08, .9)
+                else
+                    row:SetBackdropColor(.18, .18, .18, .85)
+                end
+            elseif row.hasBuff then
+                row:SetBackdropColor(0, .5, .05, .8)
+            else
+                row:SetBackdropColor(.05, .05, .05, .65)
+            end
+        end
+
         local function CreateRow(entry, index, x, headerY)
             local row = CreateFrame("Button", nil, frame, "BackdropTemplate")
             row:SetPoint("TOPLEFT", x, headerY - 21 - (index - 1) * 32)
-            row:SetSize(143, 30)
+            row:SetSize(153, 30)
             row:SetBackdrop({
                 bgFile = "Interface/ChatFrame/ChatFrameBackground",
                 edgeFile = "Interface/ChatFrame/ChatFrameBackground",
                 edgeSize = 1,
             })
-            row:SetBackdropColor(.05, .05, .05, .65)
+            UpdateRowBackground(row)
             row:SetBackdropBorderColor(.25, .25, .25, .8)
             row:RegisterForDrag("LeftButton")
             row:SetScript("OnDragStart", function()
@@ -1642,7 +1736,7 @@ TJ.Init(function()
 
             local nameText = row:CreateFontString(nil, "OVERLAY")
             nameText:SetPoint("TOPLEFT", icon, "TOPRIGHT", 4, 0)
-            nameText:SetSize(88, 14)
+            nameText:SetSize(98, 14)
             nameText:SetFont(BIAOGE_TEXT_FONT, 13, "OUTLINE")
             nameText:SetJustifyH("LEFT")
             nameText:SetWordWrap(false)
@@ -1656,22 +1750,22 @@ TJ.Init(function()
 
             local sourceText = row:CreateFontString(nil, "OVERLAY")
             sourceText:SetPoint("BOTTOMLEFT", icon, "BOTTOMRIGHT", 4, 0)
-            sourceText:SetSize(109, 11)
+            sourceText:SetSize(119, 11)
             sourceText:SetFont(BIAOGE_TEXT_FONT, 11, "OUTLINE")
             sourceText:SetJustifyH("LEFT")
             sourceText:SetWordWrap(false)
             row.sourceText = sourceText
 
             row:SetScript("OnEnter", function(self)
-                if self.hasBuff then
-                    self:SetBackdropColor(0, .6, .08, .9)
-                else
-                    self:SetBackdropColor(.18, .18, .18, .85)
-                end
+                self.isHovered = true
+                UpdateRowBackground(self)
                 GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
                 GameTooltip:ClearLines()
                 GameTooltip:AddLine(self.entry.text, 1, 1, 1)
-                GameTooltip:AddLine(L["来源："] .. self.entry.source, 1, 1, 1)
+                GameTooltip:AddLine(L["来源："] .. self.entry.source, 1, 1, 1, true)
+                for _, provider in ipairs(self.entry.providers) do
+                    if provider.note then GameTooltip:AddLine(provider.note, 1, .82, 0, true) end
+                end
                 if next(self.confirmed or {}) then
                     GameTooltip:AddLine(L["当前拥有："] .. JoinMembers(self.confirmed), 0, 1, 0)
                 end
@@ -1684,11 +1778,8 @@ TJ.Init(function()
                 GameTooltip:Show()
             end)
             row:SetScript("OnLeave", function(self)
-                if self.hasBuff then
-                    self:SetBackdropColor(0, .5, .05, .8)
-                else
-                    self:SetBackdropColor(.05, .05, .05, .65)
-                end
+                self.isHovered = false
+                UpdateRowBackground(self)
                 GameTooltip:Hide()
             end)
 
@@ -1708,13 +1799,20 @@ TJ.Init(function()
 
         function TJ.UpdateRaidDamageBuffFrame()
             if not mainFrame:IsVisible() then return end
+            local classCounts
+            if TJ.IsForever then
+                classCounts = {}
+                for _, v in ipairs(TJ.raidRosterInfo) do
+                    if v.class then classCounts[v.class] = (classCounts[v.class] or 0) + 1 end
+                end
+            end
             for _, row in ipairs(frame.rows) do
-                local state, confirmed, possible = Evaluate(row.entry)
+                local state, confirmed, possible = Evaluate(row.entry, classCounts)
                 row.confirmed = confirmed
                 row.possible = possible
                 row.hasBuff = state == YES
+                UpdateRowBackground(row)
                 if state == YES then
-                    row:SetBackdropColor(0, .5, .05, .8)
                     row.stateText:SetText("√")
                     row.stateText:SetTextColor(0, 1, 0)
                     row.nameText:SetTextColor(.75, 1, .75)
@@ -1722,7 +1820,6 @@ TJ.Init(function()
                     row.sourceText:SetText(JoinMembers(confirmed))
                     row.sourceText:SetTextColor(.65, .9, .65)
                 elseif state == MAYBE then
-                    row:SetBackdropColor(.05, .05, .05, .65)
                     row.stateText:SetText("?")
                     row.stateText:SetTextColor(1, .8, 0)
                     row.nameText:SetTextColor(1, .85, .35)
@@ -1730,7 +1827,6 @@ TJ.Init(function()
                     row.sourceText:SetText(L["待确认："] .. JoinMembers(possible))
                     row.sourceText:SetTextColor(1, .75, .2)
                 else
-                    row:SetBackdropColor(.05, .05, .05, .65)
                     row.stateText:SetText("×")
                     row.stateText:SetTextColor(1, .15, .15)
                     row.nameText:SetTextColor(1, .45, .45)

@@ -1,6 +1,6 @@
 local AddonName, ns = ...
 
-if not (TJ.IsWLK or TJ.IsMOP) then return end
+if not (TJ.IsWLK or TJ.IsMOP or TJ.IsForever) then return end
 
 local Menu = ns.Menu
 local L = ns.L
@@ -23,7 +23,88 @@ local logo = AddonName .. ': '
 local buffTbl
 local EXPIRE_TIME = 60 * 3
 
-if TJ.IsWLK then
+local function IsSecret(value)
+    return issecretvalue and issecretvalue(value)
+end
+
+local function ForeverPauseReason()
+    if InCombatLockdown() then return L["战斗中暂停"] end
+    if IsEncounterInProgress and IsEncounterInProgress() then return L["遭遇战中暂停"] end
+    if C_Secrets and C_Secrets.ShouldAurasBeSecret then
+        local ok, restricted = pcall(C_Secrets.ShouldAurasBeSecret)
+        if not ok or IsSecret(restricted) or restricted then return L["光环读取受限"] end
+    end
+end
+
+-- nil表示不可查询；未知光环不能被当作缺失，时间受限时仅确认存在。
+local function ScanForeverAuras(unit)
+    if ForeverPauseReason() then return end
+    local connected, visible = UnitIsConnected(unit), UnitIsVisible(unit)
+    if IsSecret(connected) or IsSecret(visible) or not connected or not visible then return end
+    if not (C_UnitAuras and C_UnitAuras.GetAuraDataByIndex) then return end
+    local result = { spells = {}, complete = false }
+    local now = GetTime()
+    for index = 1, 255 do
+        local ok, aura = pcall(C_UnitAuras.GetAuraDataByIndex, unit, index, "HELPFUL")
+        if not ok or IsSecret(aura) then return end
+        if not aura then
+            result.complete = not result.opaque
+            break
+        end
+        local spellID = aura.spellId
+        if IsSecret(spellID) or type(spellID) ~= "number" then
+            result.opaque = true
+        else
+            local duration, expiration = aura.duration, aura.expirationTime
+            local state = "present"
+            if IsSecret(duration) or IsSecret(expiration) then
+                state = "timeUnknown"
+            elseif duration == 0 or expiration == 0 then
+                state = "present"
+            elseif type(duration) ~= "number" or type(expiration) ~= "number" then
+                state = "timeUnknown"
+            elseif expiration - now < EXPIRE_TIME then
+                state = "expiring"
+            end
+            local old = result.spells[spellID]
+            if not old or old == "expiring" or state == "present" then result.spells[spellID] = state end
+        end
+    end
+    return result
+end
+
+local function GetForeverBuffState(scan, info)
+    if not scan then return "unknown" end
+    local expiring, timeUnknown
+    local unknown = not scan.complete
+    for spellID in pairs(info.id) do
+        local state = scan.spells[spellID]
+        if info.ignoreExpiration and state then return "present" end
+        if state == "present" then return "present" end
+        if state == "timeUnknown" then timeUnknown = true end
+        if state == "expiring" then expiring = true end
+        if not state and C_Secrets and C_Secrets.ShouldSpellAuraBeSecret then
+            local ok, restricted = pcall(C_Secrets.ShouldSpellAuraBeSecret, spellID)
+            if not ok or IsSecret(restricted) or restricted then unknown = true end
+        end
+    end
+    if timeUnknown then return "timeUnknown" end
+    if unknown then return "unknown" end
+    return expiring and "expiring" or "missing"
+end
+
+if TJ.IsForever then
+    buffTbl = {
+        { id = { [25898] = true, [20217] = true }, displayID = 25898, class = { "PALADIN" }, monitor = true, tipKey = L["王者"], },
+        { id = { [19740] = true, [19834] = true, [19835] = true, [19836] = true, [19837] = true, [19838] = true, [25291] = true, [25782] = true, [25916] = true }, displayID = 25916, class = { "PALADIN" }, monitor = true, monitorFilter = "physical", tipKey = L["力量"], },
+        { id = { [19742] = true, [19850] = true, [19852] = true, [19853] = true, [19854] = true, [25290] = true, [25894] = true, [25918] = true }, displayID = 25918, class = { "PALADIN" }, monitor = true, monitorFilter = "wisdom", tipKey = L["智慧 回蓝"], shortName = L["智慧"], },
+        { id = { [976] = true, [10957] = true, [10958] = true, [27683] = true }, displayID = 27683, class = { "PRIEST" }, monitor = true, tipKey = L["暗抗"], },
+        { id = { [1243] = true, [1244] = true, [1245] = true, [2791] = true, [10937] = true, [10938] = true, [21562] = true, [21564] = true }, displayID = 21564, class = { "PRIEST" }, monitor = true, tipKey = L["耐力"], },
+        { id = { [14752] = true, [14818] = true, [14819] = true, [27841] = true, [27681] = true }, displayID = 27681, class = { "PRIEST" }, monitor = true, monitorFilter = "foreverSpirit", tipKey = L["精神"], },
+        { id = { [1126] = true, [5232] = true, [6756] = true, [5234] = true, [8907] = true, [9884] = true, [9885] = true, [21849] = true, [21850] = true }, displayID = 21850, class = { "DRUID" }, monitor = true, tipKey = L["爪子"], },
+        { id = { [1459] = true, [1460] = true, [1461] = true, [10156] = true, [10157] = true, [23028] = true }, displayID = 23028, class = { "MAGE" }, monitor = true, monitorFilter = "mana", tipKey = L["智力"], },
+    }
+elseif TJ.IsWLK then
     buffTbl = {
         { id = { [25899] = true, [20911] = true }, displayID = 25899, class = { "PALADIN" }, Pally = "4444444444", tipKey = L["庇护"], monitor = true, }, -- 庇护
         { id = { [48934] = true, [48932] = true }, displayID = 48934, class = { "PALADIN" }, Pally = "22n222n222", tipKey = L["力量"], monitor = true, monitorFilter = "physical", monitorPet = true, }, -- 力量
@@ -51,15 +132,17 @@ end
 
 function TJ.CreateBuffMonitorToggleButton()
     local monitorToggle
-    if TJ.IsWLK then
+    if TJ.IsWLK or TJ.IsForever then
         monitorToggle = TJ.CreateButton(TJ.buffMainFrame)
         monitorToggle:SetPoint("TOPRIGHT", TJ.MainFrame, "TOPRIGHT", -20, -35)
         monitorToggle:SetSize(110, 25)
+        monitorToggle.name = L['监控界面']
     else
         monitorToggle = TJ.CreateButton(TJ.optionMainFrame)
         monitorToggle:SetPoint("TOPRIGHT", TJ.optionMainFrame.optionFrame, "TOPRIGHT", -0, -10)
         monitorToggle:SetFrameLevel(8)
         monitorToggle:SetSize(120, 25)
+        monitorToggle.name = L['BUFF监控']
     end
     monitorToggle:SetScript("OnClick", function(self)
         TJ.PlaySound(1)
@@ -77,10 +160,11 @@ function TJ.CreateBuffMonitorToggleButton()
     end)
     monitorToggle:SetScript("OnLeave", GameTooltip_Hide)
     function monitorToggle:Update()
+        local text = TJ.IsWLK and L['监控界面'] or L['BUFF监控']
         if TuanJian.Buff.monitor.show == 1 then
-            self:SetText(L["关闭%s"]:format(TJ.IsWLK and L['监控界面'] or L['BUFF监控']))
+            self:SetText(L["关闭%s"]:format(self.name))
         else
-            self:SetText(L["打开%s"]:format(TJ.IsWLK and L['监控界面'] or L['BUFF监控']))
+            self:SetText(L["打开%s"]:format(self.name))
         end
     end
 
@@ -98,7 +182,7 @@ TJ.Init(function()
     TJ.Buff = {}
 
     TJ.CreateBuffMonitorToggleButton()
-    if not TJ.IsWLK then return end
+    if not (TJ.IsWLK or TJ.IsForever) then return end
     C_ChatInfo.RegisterAddonMessagePrefix("PLPWR")
 
 
@@ -194,6 +278,12 @@ TJ.Init(function()
             TJ.OnSpellLoad(ID, function()
                 local icon = C_Spell.GetSpellTexture(ID)
                 local link = C_Spell.GetSpellLink(ID)
+                local name = C_Spell.GetSpellName(ID)
+                if link and name then
+                    link = link:gsub("|h%[.-%]|h", function()
+                        return "|h[" .. name .. "]|h"
+                    end)
+                end
                 f.link = link
                 t:SetText("|T" .. icon .. ":18:18|t" .. link)
                 f:SetWidth(t:GetUnboundedStringWidth() + 10)
@@ -206,6 +296,7 @@ TJ.Init(function()
     local function CreateEdit()
         local i = #TJ.Buff
         local edit = CreateFrame("EditBox", nil, TJ.Buff[i].title, TJ.editTemplate)
+        TJ.SetEditStickyFocus(edit)
         edit:SetSize(130, 20)
         edit:SetAutoFocus(false)
         edit:SetPoint("LEFT", TJ.Buff[i].title, "RIGHT", 15, 0)
@@ -324,6 +415,7 @@ TJ.Init(function()
         end
 
         TJ.Init2(function()
+            if not TJ.IsWLK then return end
             if IsAddOnLoaded("PallyPower") then
                 TJ.RegisterEvent("CHAT_MSG_ADDON", function(self, event, ...)
                     local prefix, msg, distType, _, sender = ...
@@ -357,9 +449,20 @@ TJ.Init(function()
 
     -- 一键安排BUFF
     local function SetEditTextFormNum(v, i)
+        -- 自动分配沿用WLK的顺序；无限服移除庇护、餐桌，并将王者放在力量前。
+        if TJ.IsForever then
+            if i == 1 or i >= 10 then return end
+            if i == 3 then
+                i = 1
+            elseif i ~= 2 then
+                i = i - 1
+            end
+        end
+        if not TJ.Buff[i] then return end
         local edit = TJ.Buff[i].edit
         if edit:GetText() == "" then
             edit:SetText(TJ.GetIconAndName(v))
+            edit:SetCursorPosition(0)
             local r, g, b = GetClassColor(v.class)
             edit:SetTextColor(r, g, b)
             edit.player = v.name
@@ -369,11 +472,7 @@ TJ.Init(function()
             edit.talent = TuanJian.talentInfo[v.name]
         end
     end
-    function TJ.SetAutoChoose_Buff()
-        TJ.PairAllEdit_Buff(function(edit)
-            edit:ClearAll()
-        end)
-
+    local function AssignWrathBlessings()
         local tbl_fq = TJ.SortRaidRosterInfo({ "PALADIN" }, "tank", true)
         for i, v in ipairs(tbl_fq) do
             SetEditTextFormNum(v, 1)
@@ -419,6 +518,25 @@ TJ.Init(function()
             for i, v in ipairs(tbl_cjq) do
                 SetEditTextFormNum(v, 2)
             end
+        end
+    end
+
+    function TJ.SetAutoChoose_Buff()
+        TJ.PairAllEdit_Buff(function(edit)
+            edit:ClearAll()
+        end)
+
+        if TJ.IsForever then
+            local paladins = TJ.SortRaidRosterInfo({ "PALADIN" }, nil, true)
+            if paladins[1] then
+                SetEditTextFormNum(paladins[1], 3) -- ??
+            end
+            if paladins[2] then
+                SetEditTextFormNum(paladins[2], 2) -- ??
+                SetEditTextFormNum(paladins[3] or paladins[2], 4) -- ??
+            end
+        else
+            AssignWrathBlessings()
         end
 
         local tbl_am = TJ.SortRaidRosterInfo({ "PRIEST" }, "dps", true)
@@ -532,7 +650,7 @@ TJ.Init(function()
     end
 
     -- 发送提醒
-    do
+    if not TJ.IsForever then
         local blackList = {
             "|H",
             "检测",
@@ -699,6 +817,8 @@ TJ.Init(function()
     local IsMonitorRowEnabled
     local StartMonitorMoving, StopMonitorMoving
     local title, broadcastButton, monitorFrame
+    local foreverStatus, foreverPaused, foreverHasSnapshot
+    local RefreshForeverMonitor
     local flaskInfo = TJ.IsMOP and {
         auraID = {
             [105694] = true, -- 冬噬合剂
@@ -840,7 +960,45 @@ TJ.Init(function()
             ignoreExpiration = true,
         },
     }
-    local personalBuffRules = TJ.IsMOP and mopPersonalBuffRules or wlkPersonalBuffRules
+    local foreverPersonalBuffRules = {
+        MAGE = {
+            id = {
+                [168] = true,
+                [7300] = true,
+                [7301] = true,
+                [7302] = true,
+                [7320] = true,
+                [10219] = true,
+                [10220] = true,
+                [6117] = true,
+                [22782] = true,
+                [22783] = true
+            },
+            displayIDs = { 168, 7302, 6117 }, -- 霜甲、冰甲、魔甲术
+            ignoreExpiration = true,
+        },
+        HUNTER = {
+            id = {
+                [13165] = true,
+                [14318] = true,
+                [14319] = true,
+                [14320] = true,
+                [14321] = true,
+                [14322] = true,
+                [25296] = true,
+                [13163] = true,
+                [5118] = true,
+                [13159] = true,
+                [13161] = true,
+                [20043] = true,
+                [20190] = true
+            },
+            displayIDs = { 13165, 13163, 5118, 13159, 13161, 20043 },
+            ignoreExpiration = true,
+        },
+    }
+    local personalBuffRules = TJ.IsForever and foreverPersonalBuffRules or
+        (TJ.IsMOP and mopPersonalBuffRules or wlkPersonalBuffRules)
     local paladinPersonalBuffRule = {
         id = { [25780] = true },
         displayID = 25780, -- 正义之怒
@@ -1019,6 +1177,13 @@ TJ.Init(function()
                 end,
             }
         }
+        if TJ.IsForever then
+            for i = #menu, 1, -1 do
+                if menu[i].text == L["监控宠物"] or menu[i].text == L["重置爆发药水记录"] then
+                    tremove(menu, i)
+                end
+            end
+        end
         if TJ.IsMOP then
             for i, info in ipairs(menu) do
                 if info.text == L["监控宠物"] then
@@ -1096,7 +1261,7 @@ TJ.Init(function()
         title:SetJustifyH("LEFT")
 
         -- 批量密语
-        if TJ.IsWLK then
+        if TJ.IsWLK or TJ.IsForever then
             broadcastButton = CreateFrame("Button", nil, monitorFrame)
             broadcastButton:SetSize(20, 20)
             broadcastButton:SetPoint("TOPRIGHT", monitorFrame, "TOPRIGHT", -3, -2)
@@ -1105,6 +1270,7 @@ TJ.Init(function()
             broadcastButton:SetHighlightTexture("Interface\\Common\\VoiceChat-Speaker")
             broadcastButton:SetScript("OnClick", function()
                 if not TJ.IsLeader() then return end
+                if TJ.IsForever and not RefreshForeverMonitor() then return end
                 if broadcastCD then
                     UIErrorsFrame:AddMessage(L["批量提醒正在冷却中"], 1, 0, 0)
                     return
@@ -1184,6 +1350,7 @@ TJ.Init(function()
 
     SendMissingWhisper = function(row, ignoreClickCD)
         if not IsInRaid(1) then return end
+        if TJ.IsForever and not RefreshForeverMonitor() then return end
         if clickCD[row.buffIndex] and not ignoreClickCD then
             UIErrorsFrame:AddMessage(L["该BUFF提醒正在冷却中"], 1, 0, 0)
             return
@@ -1222,7 +1389,9 @@ TJ.Init(function()
         end)
     end
     local function SendMissingPlayersWhisper(row)
-        if not IsInRaid(1) or not row.missing or #row.missing == 0 or #row.missing > 5 then return end
+        if not IsInRaid(1) then return end
+        if TJ.IsForever and not RefreshForeverMonitor() then return end
+        if not row.missing or #row.missing == 0 or #row.missing > 5 then return end
         if missingWhisperCD[row.buffInfo] then
             UIErrorsFrame:AddMessage(format(L["%s提醒正在冷却中"], row.name), 1, 0, 0)
             return
@@ -1286,8 +1455,22 @@ TJ.Init(function()
         else
             GameTooltip:SetOwner(self, "ANCHOR_RIGHT", 0, 0)
         end
-        GameTooltip:AddLine(AddTexture(self.icon:GetTexture()) .. self.name, 1, 1, 1)
+        local combatText = TJ.IsForever and InCombatLockdown() and L["|cffff0000（当前战斗中，显示可能不准确）|r"] or ''
+        GameTooltip:AddLine(AddTexture(self.icon:GetTexture()) .. self.name .. combatText, 1, 1, 1)
         local show = false
+        if TJ.IsForever then
+            -- if foreverPaused then
+            --     GameTooltip:AddLine(foreverStatus, 1, .82, 0, true)
+            -- end
+            if #self.unknown > 0 then
+                GameTooltip:AddLine(L["未知（离线、不可见或数据受限）："], .7, .7, .7, true)
+                for _, member in ipairs(self.unknown) do AddMonitorMemberLine(member) end
+            end
+            if self.timeUnknown and self.timeUnknown > 0 then
+                GameTooltip:AddLine(L["部分BUFF剩余时间不可读，仅确认已存在。"], .7, .7, .7, true)
+            end
+            show = true
+        end
         if self.buffInfo.countMode == "burstPotion" and self.isActive then
             if #self.used > 0 then
                 GameTooltip:AddLine(L["已使用："], .2, 1, .2)
@@ -1324,7 +1507,7 @@ TJ.Init(function()
             GameTooltip:AddLine(self.buffInfo.inactiveText, .7, .7, .7)
             show = true
         end
-        if TJ.IsLeader() then
+        if TJ.IsLeader() and not (TJ.IsForever and foreverPaused) then
             if self.buffInfo.whisperMissing and #self.missing > 0 then
                 GameTooltip:AddLine(' ')
                 if #self.missing <= 5 then
@@ -1332,7 +1515,7 @@ TJ.Init(function()
                 else
                     GameTooltip:AddLine(format(L["缺少%s的人数太多，无法密语。"], self.name), 1, .2, .2, true)
                 end
-            elseif TJ.IsWLK and not self.buffInfo.noWhisper then
+            elseif (TJ.IsWLK or TJ.IsForever) and not self.buffInfo.noWhisper then
                 local responsibility, responsibilityUnit = GetResponsibilityUnit(self.buffIndex)
                 if responsibility then
                     GameTooltip:AddLine(' ')
@@ -1355,12 +1538,16 @@ TJ.Init(function()
     table.sort(monitorEntries, function(a, b)
         return (a.buffInfo.monitorOrder or a.buffIndex) < (b.buffInfo.monitorOrder or b.buffIndex)
     end)
-    tinsert(monitorEntries, { buffInfo = flaskInfo })
+    if not TJ.IsForever then
+        tinsert(monitorEntries, { buffInfo = flaskInfo })
+    end
     tinsert(monitorEntries, { buffInfo = personalBuffInfo })
     if TJ.IsWLK then
         tinsert(monitorEntries, { buffInfo = focusMagicInfo })
     end
-    tinsert(monitorEntries, { buffInfo = burstPotionInfo })
+    if not TJ.IsForever then
+        tinsert(monitorEntries, { buffInfo = burstPotionInfo })
+    end
 
     -- 条目
     for _, entry in ipairs(monitorEntries) do
@@ -1433,7 +1620,7 @@ TJ.Init(function()
                 if TJ.IsLeader() then
                     if self.buffInfo.whisperMissing then
                         SendMissingPlayersWhisper(self)
-                    elseif TJ.IsWLK and not self.buffInfo.noWhisper then
+                    elseif (TJ.IsWLK or TJ.IsForever) and not self.buffInfo.noWhisper then
                         SendMissingWhisper(self)
                     end
                 end
@@ -1558,6 +1745,15 @@ TJ.Init(function()
                 return not (TJ.Istank(rosterInfo) or TJ.Isdps1(rosterInfo))
             end
             return true
+        elseif filter == "foreverSpirit" then
+            if rosterInfo.class == "SHAMAN" or rosterInfo.class == "HUNTER" then
+                return true
+            elseif rosterInfo.class == "PALADIN" then
+                local talent = rosterInfo.talent or TuanJian.talentInfo[rosterInfo.name]
+                if talent then return talent == 1 or talent == 3 end
+                return TJ.Ishealer(rosterInfo) or TJ.Isdps(rosterInfo)
+            end
+            return TJ.Ishealer(rosterInfo) or TJ.Isdps2(rosterInfo)
         elseif filter == "caster" then
             return TJ.Ishealer(rosterInfo) or
                 (rosterInfo.class ~= "HUNTER" and TJ.Isdps2(rosterInfo))
@@ -1640,7 +1836,7 @@ TJ.Init(function()
         if not rosterInfo then return end
         if rosterInfo.class == "PALADIN" then
             return TJ.Istank(rosterInfo) and paladinPersonalBuffRule or nil
-        elseif rosterInfo.class == "DEATHKNIGHT" then
+        elseif not TJ.IsForever and rosterInfo.class == "DEATHKNIGHT" then
             return TJ.Istank(rosterInfo) and deathKnightPersonalBuffRule or nil
         elseif TJ.IsMOP and rosterInfo.class == "SHAMAN" then
             local talent = rosterInfo.talent or TuanJian.talentInfo[rosterInfo.name]
@@ -1684,12 +1880,97 @@ TJ.Init(function()
         return table.concat(texts, "/")
     end
 
+    RefreshForeverMonitor = function()
+        local reason = ForeverPauseReason()
+        foreverPaused = reason ~= nil
+        if reason then
+            foreverStatus = reason .. L[foreverHasSnapshot and "，显示上次检查结果" or "，暂无数据"]
+            if not foreverHasSnapshot then
+                for _, row in ipairs(rows) do row.count:SetText("--") end
+            end
+            return false
+        end
+        if monitorSaved.show ~= 1 or not IsInRaid(1) then return false end
+        local members = {}
+        local raidPoint = TJ.GetRaidPoint()
+        for _, roster in ipairs(TJ.raidRosterInfo) do
+            local index = TJ.raidRosterName[roster.name]
+            local unit = index and ("raid" .. index)
+            local guid = unit and UnitGUID(unit)
+            local unitStateUnknown = IsSecret(guid) or IsSecret(roster.guid) or not guid or guid ~= roster.guid
+            local dead, assistant
+            if not unitStateUnknown then
+                dead = UnitIsDeadOrGhost(unit)
+                assistant = GetPartyAssignment("MAINASSIST", unit)
+                unitStateUnknown = IsSecret(dead) or IsSecret(assistant)
+            end
+            if unitStateUnknown or (not dead and not assistant) then
+                tinsert(members, {
+                    name = roster.name,
+                    class = roster.class,
+                    rosterInfo = roster,
+                    point = (raidPoint[roster.name] or "?-") .. " ",
+                    scan = not unitStateUnknown and ScanForeverAuras(unit) or nil,
+                })
+            end
+        end
+        for _, row in ipairs(rows) do
+            wipe(row.missing)
+            wipe(row.unknown)
+            row.has, row.total, row.timeUnknown = 0, 0, 0
+            row.isActive = true
+            for _, member in ipairs(members) do
+                local rule = row.buffInfo
+                if rule.countMode == "personalBuff" then
+                    rule = GetPersonalBuffRule(member.rosterInfo)
+                end
+                if rule and ShouldCountMember(rule, member.rosterInfo) then
+                    row.total = row.total + 1
+                    local state = GetForeverBuffState(member.scan, rule)
+                    if state == "present" or state == "timeUnknown" then
+                        row.has = row.has + 1
+                        if state == "timeUnknown" then row.timeUnknown = row.timeUnknown + 1 end
+                    elseif state == "unknown" then
+                        tinsert(row.unknown, member)
+                    else
+                        tinsert(row.missing, {
+                            name = member.name,
+                            class = member.class,
+                            point = member.point,
+                            expected = row.buffInfo.countMode == "personalBuff" and GetPersonalBuffText(rule) or nil,
+                        })
+                    end
+                end
+            end
+            row.count:SetText(row.has .. "/" .. row.total)
+            row.bar:SetMinMaxValues(0, max(1, row.total))
+            row.bar:SetValue(row.has)
+            if row.total == 0 then
+                row.bar:SetStatusBarColor(.35, .35, .35, .6)
+                row.count:SetTextColor(.7, .7, .7)
+            elseif #row.missing > 0 or #row.unknown > 0 then
+                row.bar:SetStatusBarColor(1, 1, 0, .6)
+                row.count:SetTextColor(1, 1, 1)
+            else
+                row.bar:SetStatusBarColor(0, 1, 0, .6)
+                row.count:SetTextColor(1, 1, 1)
+            end
+        end
+        foreverHasSnapshot = true
+        foreverStatus = ""
+        return true
+    end
+
     UpdateMonitor = function()
         if monitorSaved.show ~= 1 or not IsInRaid(1) then
             monitorFrame:Hide()
             return
         end
         monitorFrame:Show()
+        if TJ.IsForever then
+            RefreshForeverMonitor()
+            return
+        end
         local raidPoint = TJ.GetRaidPoint()
         local members = {}
         local petMembers = {}
@@ -1714,26 +1995,29 @@ TJ.Init(function()
                 end
             end
         end
-        for raidIndex = 1, GetNumGroupMembers() do
-            local unit = "raid" .. raidIndex
-            if UnitExists(unit) and UnitIsConnected(unit) and not UnitIsDeadOrGhost(unit) and
+        for _, rosterInfo in ipairs(TJ.raidRosterInfo) do
+            local raidIndex = TJ.raidRosterName[rosterInfo.name]
+            local unit = raidIndex and ("raid" .. raidIndex)
+            local guid = unit and UnitGUID(unit)
+            local auraState = auraStateByRaidIndex[raidIndex]
+            if auraState and not IsSecret(guid) and not IsSecret(rosterInfo.guid) and
+                guid and guid == rosterInfo.guid and UnitIsConnected(unit) and not UnitIsDeadOrGhost(unit) and
                 not GetPartyAssignment("MAINASSIST", unit) then
-                local name = TJ.GSN(UnitName(unit))
-                local rosterInfo = TJ.raidRosterInfo[raidIndex]
+                local name = TJ.GSN(rosterInfo.name)
                 local pointText = raidPoint[name] or "?-"
                 local subgroup, subgroupIndex = strmatch(pointText, "^(%d+)%-(%d+)$")
                 local sortIndex = subgroup and tonumber(subgroup) * 10 + tonumber(subgroupIndex) or 999
                 local point = pointText .. " "
                 tinsert(members, {
                     rosterInfo = rosterInfo,
-                    guid = UnitGUID(unit),
+                    guid = guid,
                     name = name,
                     point = point,
-                    auraState = auraStateByRaidIndex[raidIndex],
-                    class = rosterInfo and rosterInfo.class or select(2, UnitClass(unit)),
+                    auraState = auraState,
+                    class = rosterInfo.class or select(2, UnitClass(unit)),
                     sortIndex = sortIndex,
                 })
-                local petClass = rosterInfo and petClassByOwnerClass[rosterInfo.class]
+                local petClass = petClassByOwnerClass[rosterInfo.class]
                 local petUnit = "raidpet" .. raidIndex
                 local isValidPet = TJ.IsWLK and monitorSaved.monitorPet == 1 and petClass and UnitExists(petUnit) and
                     not UnitIsDeadOrGhost(petUnit)
@@ -1929,28 +2213,30 @@ TJ.Init(function()
         end)
     end
 
-    TJ.RegisterEvent("COMBAT_LOG_EVENT_UNFILTERED", function(self, event, ...)
-        if not IsInRaid(1) then return end
-        local _, subevent, _, sourceGUID, _, _, _, destGUID, _, _, _, spellID = ...
-        local playerGUID
-        if TJ.IsMOP and subevent == "SPELL_CAST_SUCCESS" then
-            playerGUID = sourceGUID
-        elseif TJ.IsWLK and (subevent == "SPELL_AURA_APPLIED" or subevent == "SPELL_AURA_REFRESH") then
-            playerGUID = destGUID
-        end
-        if not playerGUID or not burstPotionInfo.auraID[spellID] or not TJ.raidRosterGUID[playerGUID] then
-            return
-        end
-        if burstPotionResetPending then
-            CancelBurstPotionMonitorReset()
-            wipe(burstPotionUsed)
-        end
-        burstPotionUsed[playerGUID] = burstPotionUsed[playerGUID] or {}
-        local potions = burstPotionUsed[playerGUID]
-        potions[spellID] = (potions[spellID] or 0) + 1
-        burstPotionActive = true
-        UpdateMonitor()
-    end)
+    if not TJ.IsForever then
+        TJ.RegisterEvent("COMBAT_LOG_EVENT_UNFILTERED", function(self, event, ...)
+            if not IsInRaid(1) then return end
+            local _, subevent, _, sourceGUID, _, _, _, destGUID, _, _, _, spellID = ...
+            local playerGUID
+            if TJ.IsMOP and subevent == "SPELL_CAST_SUCCESS" then
+                playerGUID = sourceGUID
+            elseif TJ.IsWLK and (subevent == "SPELL_AURA_APPLIED" or subevent == "SPELL_AURA_REFRESH") then
+                playerGUID = destGUID
+            end
+            if not playerGUID or not burstPotionInfo.auraID[spellID] or not TJ.raidRosterGUID[playerGUID] then
+                return
+            end
+            if burstPotionResetPending then
+                CancelBurstPotionMonitorReset()
+                wipe(burstPotionUsed)
+            end
+            burstPotionUsed[playerGUID] = burstPotionUsed[playerGUID] or {}
+            local potions = burstPotionUsed[playerGUID]
+            potions[spellID] = (potions[spellID] or 0) + 1
+            burstPotionActive = true
+            UpdateMonitor()
+        end)
+    end
 
     UpdateMonitor()
     C_Timer.NewTicker(1, UpdateMonitor)
