@@ -1898,7 +1898,7 @@ TJ.Init(function()
         t:SetFont(BIAOGE_TEXT_FONT, 15, "OUTLINE")
         t:SetPoint("LEFT", icon, "RIGHT", 0, -1)
         t:SetTextColor(0, .75, 1)
-        t:SetText('TuanJian')
+        t:SetText(AddonName)
         function f:UpdateNameVisibility()
             local showName = TuanJian.options.mainIconShowName ~= 0
             t:SetShown(showName)
