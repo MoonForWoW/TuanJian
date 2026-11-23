@@ -1044,7 +1044,7 @@ TJ.Init(function()
                     tinsert(tbl, 1, { L["——通报个减任务——"] })
                 end
                 if #tbl > 5 then
-                    tinsert(tbl, { L["—感谢使用TuanJian插件—"] })
+                    tinsert(tbl, { L["—感谢使用团减插件—"] })
                 end
                 local t = TJ.SendMsgToRaid(tbl)
                 TJ.StartWhisper(t, playerTbl)

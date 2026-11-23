@@ -522,7 +522,7 @@ TJ.Init(function()
             if not yes then return end
             if self:Disable() then return end
             After(2, function() self:Enable() end)
-            tinsert(tbl, { L["—感谢使用TuanJian插件—"] })
+            tinsert(tbl, { L["—感谢使用团减插件—"] })
             local t = TJ.SendMsgToRaid(tbl)
             TJ.PlaySound(2)
         end)
