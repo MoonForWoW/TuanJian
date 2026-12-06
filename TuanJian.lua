@@ -141,6 +141,7 @@ TJ.Init(function()
         TJ.equipMainFrame:Hide()
         TJ.equipMainFrame:SetScript("OnShow", function(self)
             TJ.exportTJButton_UpdateShow()
+            if not IsInGroup() then TJ.ReadPlayerEquipment() end
             TJ.UpdateEquipFrame()
         end)
 
@@ -1433,8 +1434,7 @@ TJ.Init(function()
                     bt.talent:SetTexCoord(unpack(TJ.iconTexCoord))
                 else
                     if TJ.IsForever then
-                        local role = (v.combatRole == "TANK" or v.combatRole == "HEALER") and v.combatRole or "DAMAGER"
-                        bt.talent:SetAtlas(GetMicroIconForRole(role), false)
+                        ns.SetForeverRoleTexture(bt.talent, v.combatRole)
                     elseif v.combatRole == "TANK" then
                         bt.talent:SetAtlas("ui-lfg-roleicon-tank")
                     elseif v.combatRole == "HEALER" then
@@ -1473,8 +1473,18 @@ TJ.Init(function()
             return InspectFrame and InspectFrame:IsVisible()
         end
 
+        function TJ.IsEquipParty()
+            return IsInGroup() and not IsInRaid() and not IsInRaid(1)
+        end
+
+        local GetMemberItemInfo
+        local nextPartyScan = 0
         function TJ.GetTalentInfo(OnClick)
-            if IsInRaid(1) and not InCombatLockdown()
+            local party = TJ.IsEquipParty()
+            if party and not OnClick then
+                if not TJ.equipMainFrame:IsVisible() or TJ.talentButton.isUpdating or GetTime() < nextPartyScan then return end
+            end
+            if (party or IsInRaid(1)) and not InCombatLockdown()
             -- and not BGDEBUG
             then
                 if OnClick then
@@ -1485,14 +1495,19 @@ TJ.Init(function()
                 else
                     if InspectFrameIsShow() then return end
                 end
+                if party then
+                    nextPartyScan = GetTime() + 15
+                    TJ.ReadPlayerEquipment()
+                end
                 ClearInspectPlayer()
                 local updateTime = 1.5
+                local limit = party and GetNumSubgroupMembers() or 40
                 local i, add
                 if num == 1 then
                     i = 0
                     add = 1
                 else
-                    i = 41
+                    i = limit + 1
                     add = -1
                 end
                 num = (num + 1) % 2
@@ -1503,7 +1518,7 @@ TJ.Init(function()
                     self.t = self.t + t
                     if self.t >= updateTime then
                         i = i + add
-                        if InCombatLockdown() or InspectFrameIsShow() or i < 1 or i > 40 then
+                        if InCombatLockdown() or InspectFrameIsShow() or i < 1 or i > limit or party ~= TJ.IsEquipParty() then
                             self:SetScript("OnUpdate", nil)
                             After(1, function()
                                 TJ.talentButton.isUpdating = nil
@@ -1511,8 +1526,8 @@ TJ.Init(function()
                             end)
                             return
                         else
-                            local unit = "raid" .. i
-                            if UnitName(unit) then
+                            local unit = (party and "party" or "raid") .. i
+                            if UnitName(unit) and (not party or (UnitIsConnected(unit) and CanInspect(unit))) then
                                 if TJ.IsNewUI or CheckInteractDistance(unit, 1) then
                                     self.t = 0
                                     NotifyInspect(unit)
@@ -1586,18 +1601,21 @@ TJ.Init(function()
                 end
             end
             if itemCount == #links then
+                local items = {}
                 for _, v in ipairs(links) do
                     local slot = v.slot
                     local link = v.link
                     local _, _, quality, level = GetItemInfo(link)
                     level = GetMOPLevel(unit, slot, level)
-                    TuanJian.itemInfo[name][slot] = {
+                    if level == nil then return end
+                    items[slot] = {
                         link = link,
                         itemID = ns.GetItemID(link),
                         level = level,
                         quality = quality,
                     }
                 end
+                TuanJian.itemInfo[name] = items
                 return true
             end
         end
@@ -1606,10 +1624,8 @@ TJ.Init(function()
                 callback(name)
             end
         end
-        local function GetRaidMemberItemInfo(name, index, guid, callbacks)
-            if not index then return end
-            local unit = "raid" .. index
-            TuanJian.itemInfo[name] = {}
+        GetMemberItemInfo = function(name, unit, guid, callbacks)
+            if not (name and guid and UnitGUID(unit) == guid) then return end
             if GetAllLink(unit, name) then
                 DoCallbacks(callbacks, name)
             else
@@ -1629,6 +1645,10 @@ TJ.Init(function()
                     end
                 end)
             end
+        end
+
+        function TJ.ReadPlayerEquipment()
+            GetMemberItemInfo(TJ.GN("player"), "player", UnitGUID("player"), { TJ.UpdateEquipFrame })
         end
 
         local cd = {}
@@ -1651,12 +1671,12 @@ TJ.Init(function()
                 end
             end
         end
-        local function CheckOtherTalent(name, ii)
+        local function CheckOtherTalent(name, ii, inspect, talentGroup)
             if select(2, UnitClass(name)) == "DEATHKNIGHT" and ii == 1 then -- DPS血DK
                 ii = 4
                 -- 如果学了大墓地就是DKT，没学就是DPSDK
                 for i = 1, 31 do
-                    local name, iconTexture, tier, column, rank, maxRank = GetTalentInfo(1, i, true, nil, GetActiveTalentGroup(true))
+                    local name, iconTexture, tier, column, rank, maxRank = GetTalentInfo(1, i, inspect, nil, talentGroup)
                     if name and tier == 9 and column == 1 and maxRank > 0 and rank > 0 then
                         ii = 1
                         break
@@ -1664,7 +1684,7 @@ TJ.Init(function()
                 end
             elseif select(2, UnitClass(name)) == "PALADIN" and ii == 3 then -- 检查惩戒骑是大牺牲还是光掌
                 for i = 1, 31 do
-                    local name, iconTexture, tier, column, rank, maxRank = GetTalentInfo(2, i, true, nil, GetActiveTalentGroup(true))
+                    local name, iconTexture, tier, column, rank, maxRank = GetTalentInfo(2, i, inspect, nil, talentGroup)
                     if name and tier == 3 and column == 1 and maxRank > 0 and rank > 0 then
                         ii = 4
                         break
@@ -1673,7 +1693,7 @@ TJ.Init(function()
             elseif select(2, UnitClass(name)) == "WARRIOR" and ii == 1 then -- 复仇战
                 -- 如果学了强化复仇，就是复仇战
                 for i = 1, 31 do
-                    local name, iconTexture, tier, column, rank, maxRank = GetTalentInfo(3, i, true, nil, GetActiveTalentGroup(true))
+                    local name, iconTexture, tier, column, rank, maxRank = GetTalentInfo(3, i, inspect, nil, talentGroup)
                     if name and tier == 3 and column == 2 and maxRank > 0 and rank > 0 then
                         ii = 3
                         break
@@ -1683,14 +1703,14 @@ TJ.Init(function()
             return ii
         end
 
-        local function SaveInspectTalentTree(name, guid)
+        function TJ.SaveTalentTree(name, guid, unit, inspect)
             local talents = {}
             local trees = {}
-            local talentGroup = GetActiveTalentGroup(true)
+            local talentGroup = GetActiveTalentGroup(inspect)
             for tab = 1, 3 do
-                trees[tab] = select(5, GetTalentTabInfo(tab, true, nil, talentGroup)) or 0
+                trees[tab] = select(5, GetTalentTabInfo(tab, inspect, nil, talentGroup)) or 0
                 for index = 1, 31 do
-                    local talentName, _, _, _, rank, maxRank = GetTalentInfo(tab, index, true, nil, talentGroup)
+                    local talentName, _, _, _, rank, maxRank = GetTalentInfo(tab, index, inspect, nil, talentGroup)
                     if talentName and rank and rank > 0 then
                         talents[talentName] = {
                             rank = rank,
@@ -1701,14 +1721,30 @@ TJ.Init(function()
             end
             TuanJian.talentTreeInfo[name] = {
                 guid = guid,
-                class = TJ.raidRosterGUID[guid] and TJ.raidRosterGUID[guid].class,
+                class = select(2, UnitClass(unit)),
                 updateTime = time(),
                 trees = trees,
                 talents = talents,
             }
         end
-        local function GetForeverInspectTalent()
-            local configID = Constants.TraitConsts.INSPECT_TRAIT_CONFIG_ID
+        local function GetClassicTalent(unit, inspect)
+            local talentGroup = GetActiveTalentGroup and GetActiveTalentGroup(inspect)
+            local best, maxPoints = nil, 0
+            for tab = 1, 3 do
+                local _, _, third, _, fifth = GetTalentTabInfo(tab, inspect, nil, talentGroup)
+                local points = type(fifth) == "number" and fifth or type(third) == "number" and third
+                if points and points > 0 and points >= maxPoints then
+                    best, maxPoints = tab, points
+                end
+            end
+            if best and TJ.IsWLK then
+                return CheckOtherTalent(unit, best, inspect, talentGroup)
+            end
+            return best
+        end
+
+        local function GetForeverTalent(configID)
+            if not configID then return end
             local configInfo = C_Traits.GetConfigInfo(configID)
             local treeID = configInfo and configInfo.treeIDs and configInfo.treeIDs[1]
             if not treeID then return end
@@ -1733,58 +1769,84 @@ TJ.Init(function()
             -- 按暴雪天赋页的显示顺序对应三系，通过 groupID 匹配点数。
             for i, groupID in ipairs(groupIDs) do
                 local points = pointsByGroup[groupID] or 0
-                if points >= maxPoints then
+                if points > 0 and points >= maxPoints then
                     maxPoints, specIndex = points, i
                 end
             end
             return specIndex
         end
 
+        function TJ.GetPlayerTalentIndex()
+            if TJ.IsForever then
+                local group = C_SpecializationInfo.GetActiveSpecGroup()
+                local configID = group and C_SpecializationInfo.GetCombatConfigIDForSpecGroup(group)
+                return GetForeverTalent(configID)
+            elseif TJ.verLess3 then
+                return GetClassicTalent("player", false)
+            else
+                local getSpec = C_SpecializationInfo and C_SpecializationInfo.GetSpecialization or GetSpecialization or GetPrimaryTalentTree
+                local index = getSpec and getSpec()
+                if index and index >= 1 and index <= 4 then return index end
+            end
+        end
+
         local tbl = {}
         TJ.RegisterEvent("INSPECT_READY", function(self, event, guid)
             if InCombatLockdown() or not canInspect then return end
-            local name = TJ.raidRosterGUID[guid] and TJ.raidRosterGUID[guid].name
-            if not (IsInRaid(1) and name) then return end
+            local unit, name
+            local party = TJ.IsEquipParty()
+            if party then
+                for i = 1, GetNumSubgroupMembers() do
+                    local candidate = "party" .. i
+                    if UnitGUID(candidate) == guid then
+                        unit, name = candidate, TJ.GN(candidate)
+                        break
+                    end
+                end
+            elseif IsInRaid(1) then
+                local member = TJ.raidRosterGUID[guid]
+                if member then
+                    unit, name = "raid" .. member.i, member.name
+                end
+            end
+            if not name or UnitGUID(unit) ~= guid then return end
             local _time = time()
             if tbl[name] and _time - tbl[name] <= 1 then return end
             tbl[name] = _time
             local specIndex
             if TJ.IsForever then
                 -- 查看配置在 INSPECT_READY 后更新；读取失败时不覆盖已有天赋。
-                local ok, index = pcall(GetForeverInspectTalent)
+                local ok, index = pcall(GetForeverTalent, Constants.TraitConsts.INSPECT_TRAIT_CONFIG_ID)
                 if ok then specIndex = index end
             elseif TJ.verLess3 then
-                local maxNum = 0
-                local talentGroup = GetActiveTalentGroup(true)
-                for i = 1, 3 do
-                    local num = select(5, GetTalentTabInfo(i, true, nil, talentGroup))
-                    if num and num >= maxNum then
-                        maxNum = num
-                        specIndex = i
-                    end
-                end
-                -- 检查特殊天赋
+                specIndex = GetClassicTalent(unit, true)
                 if TJ.IsWLK then
-                    SaveInspectTalentTree(name, guid)
-                    specIndex = CheckOtherTalent(name, specIndex)
+                    TJ.SaveTalentTree(name, guid, unit, true)
                 end
             elseif TJ.IsMOP then
-                local specID = GetInspectSpecialization(name)
-                if specID == 0 then return end
-                local classID = select(3, UnitClass(name))
-                for i = 1, C_SpecializationInfo.GetNumSpecializationsForClassID(classID) do
-                    if GetSpecializationInfoForClassID(classID, i) == specID then
-                        specIndex = i
-                        break
+                local specID = GetInspectSpecialization(unit)
+                if specID and specID ~= 0 then
+                    local classID = select(3, UnitClass(unit))
+                    for i = 1, C_SpecializationInfo.GetNumSpecializationsForClassID(classID) do
+                        if GetSpecializationInfoForClassID(classID, i) == specID then
+                            specIndex = i
+                            break
+                        end
                     end
                 end
             end
+            if specIndex then
+                TuanJian.talentInfo[name] = specIndex
+            end
+            if party then
+                GetMemberItemInfo(name, unit, guid, { TJ.UpdateEquipFrame })
+                if specIndex then TJ.UpdateEquipFrame(name) end
+                return
+            end
+            GetMemberItemInfo(name, unit, guid, { TJ.UpdateEquipFrame, TJ.UpdateRaidMemberFrame })
             if not specIndex then return end
-            TuanJian.talentInfo[name] = specIndex
             UpdateEditTalent(name, specIndex)
             UpdateTargetCombatRole(name)
-            GetRaidMemberItemInfo(name, TJ.raidRosterGUID[guid] and TJ.raidRosterGUID[guid].i, guid,
-                { TJ.UpdateEquipFrame, TJ.UpdateRaidMemberFrame })
             if TJ.talentButton.isOnEnter then
                 TJ.talentButton:ShowRaidMember()
             end
@@ -1940,6 +2002,7 @@ do
                         isML = isML,
                         combatRole = combatRole,
                         guid = guid,
+                        petUnit = "raidpet" .. i,
                     }
                     tinsert(TJ.raidRosterInfo, v)
                     TJ.raidRosterName[name] = i
@@ -1963,10 +2026,21 @@ do
                 TJ.raidTargetMainFrame.startButton:Disable()
             end
 
-            wipe(TuanJian.talentInfo)
-            wipe(TuanJian.itemInfo)
-            if TuanJian.talentTreeInfo then
-                wipe(TuanJian.talentTreeInfo)
+            if TJ.IsEquipParty() or not IsInGroup() then
+                local members = {}
+                for i = 0, GetNumSubgroupMembers() do
+                    local name = TJ.GN(i == 0 and "player" or "party" .. i)
+                    if name then members[name] = true end
+                end
+                for _, cache in ipairs({ TuanJian.talentInfo, TuanJian.itemInfo, TuanJian.talentTreeInfo }) do
+                    for name in pairs(cache) do
+                        if not members[name] then cache[name] = nil end
+                    end
+                end
+            else
+                wipe(TuanJian.talentInfo)
+                wipe(TuanJian.itemInfo)
+                if TuanJian.talentTreeInfo then wipe(TuanJian.talentTreeInfo) end
             end
             TJ.ClearRaidTarget(true)
             if TuanJian.options.autoClear_leaveRaid == 1 then

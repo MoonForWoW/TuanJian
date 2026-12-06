@@ -1,0 +1,10 @@
+<Ui xmlns="http://www.blizzard.com/wow/ui/">
+    <Script file="Raid\BDforever\1.lua"/>
+    <Script file="Raid\BDforever\2.lua"/>
+    <Script file="Raid\BDforever\3.lua"/>
+    <Script file="Raid\BDforever\4.lua"/>
+    <Script file="Raid\BDforever\5.lua"/>
+    <Script file="Raid\BDforever\6.lua"/>
+    <Script file="Raid\BDforever\7.lua"/>
+    <Script file="Raid\BDforever\8.lua"/>
+</Ui>

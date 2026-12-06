@@ -165,7 +165,7 @@ TJ.Init(function()
 
     local function CreateAssignmentMenuButtons(description, unit)
         if InCombatLockdown() then return end
-        if not (TJ.IsLeader() and unit and UnitIsPlayer(unit)) then return end
+        if not (IsInRaid(1) and TJ.IsLeader() and unit and UnitIsPlayer(unit)) then return end
 
         local mainTankCommand = _G.SLASH_MAINTANKON1 or "/maintank"
         local mainAssistCommand = _G.SLASH_MAINASSISTON1 or "/mainassist"
@@ -294,13 +294,13 @@ TJ.Init(function()
             self.talent:SetTexCoord(0, 1, 0, 1)
         end
 
-        function btMixin:FullUpdate(i, name, rank, class, role, combatRole, isML)
+        function btMixin:FullUpdate(unit, name, rank, class, role, combatRole, isML)
             if name then
                 local color = "ffFFFFFF"
                 if class then
                     color = select(4, GetClassColor(class))
                 end
-                self.unit = "raid" .. i
+                self.unit = unit
                 self.name = name
                 self.class = class
                 self.nameText:SetText("|c" .. color .. name)
@@ -318,8 +318,7 @@ TJ.Init(function()
                     self:UpdateMasterPosition()
                 end
                 if TJ.IsForever then
-                    local role = (combatRole == "TANK" or combatRole == "HEALER") and combatRole or "DAMAGER"
-                    self.talent:SetAtlas(GetMicroIconForRole(role), false)
+                    ns.SetForeverRoleTexture(self.talent, combatRole)
                 elseif combatRole == "TANK" then
                     self.talent:SetAtlas("ui-lfg-roleicon-tank")
                 elseif combatRole == "HEALER" then
@@ -341,14 +340,15 @@ TJ.Init(function()
                     self.talent:SetTexCoord(unpack(TJ.iconTexCoord))
                 end
                 local iLevel = TJ.GetPlayerItemsLevel(name)
-                if iLevel and TuanJian.itemInfo[name] and next(TuanJian.itemInfo[name]) then
+                self.enchantText:SetText("")
+                if iLevel and (self.unit == "player" or next(TuanJian.itemInfo[name])) then
                     self.iLevel = iLevel
                     self.infoText:SetText(Round(iLevel, 0))
                     self.infoText:SetTextColor(1, 1, 1)
                     self:UpdateEnchant()
                 else
                     self.iLevel = nil
-                    self.infoText:SetText(L["距离太远"])
+                    self.infoText:SetText(self.unit == "player" and "…" or L["距离太远"])
                     self.infoText:SetTextColor(.5, .5, .5)
                 end
                 self.onlineText:SetShown(not (self.unit and UnitIsConnected(self.unit)))
@@ -415,7 +415,7 @@ TJ.Init(function()
         end
 
         function btMixin:OnDragStart()
-            if not (TJ.IsLeader() and self.unit) then return end
+            if not (IsInRaid(1) and TJ.IsLeader() and self.unit) then return end
             if UnitAffectingCombat("player") or UnitAffectingCombat(self.unit) then return end
             HideAssignmentMenu()
             MOVING_EQUIP_BUTTON = self
@@ -599,7 +599,7 @@ TJ.Init(function()
                 local level = UnitLevel(unit) or 0
                 local iLevel = self.iLevel or 0
                 _G.ZL.ShowEquipFrame(click, self, nil, nil, name,
-                    SetClassCFF(name), level, self.class, iLevel, TuanJian.itemInfo[name],
+                    SetClassCFF(name, unit), level, self.class, iLevel, TuanJian.itemInfo[name],
                     TuanJian.talentInfo[name]
                 -- ,{'TOPRIGHT',TJ.MainFrame,'TOPLEFT',0,-20}
                 -- ,{ 'TOPLEFT', TJ.MainFrame, 'TOPRIGHT', 0, -20 }
@@ -711,12 +711,6 @@ TJ.Init(function()
         UpdateTipsText = function()
             local combatTip = mainFrame.CombatTipsText
             After(.5, function()
-                if not IsInRaid(1) then
-                    combatTip:SetText(L["在团队中才能查看全团装等"])
-                    combatTip:SetTextColor(1, 0, 0)
-                    combatTip:Show()
-                    return
-                end
                 if not (IsInRaid(1) and TJ.IsLeader()) then
                     combatTip:Hide()
                     return
@@ -762,6 +756,7 @@ TJ.Init(function()
         UpdateTipsText()
     end
 
+    local playerTreeDirty = true
     function TJ.UpdateEquipFrame(name)
         if not mainFrame:IsVisible() then return end
         if name then
@@ -789,11 +784,30 @@ TJ.Init(function()
                                 break
                             end
                         end
-                        buttons[num]:FullUpdate(i, name, rank, class, role, combatRole, isML)
+                        buttons[num]:FullUpdate("raid" .. i, name, rank, class, role, combatRole, isML)
                     end
                 end
-            else
-                buttons[1]:FullUpdate()
+            elseif TJ.IsEquipParty() or not IsInGroup() then
+                for i = 0, GetNumSubgroupMembers() do
+                    local unit = i == 0 and "player" or "party" .. i
+                    local name = TJ.GN(unit)
+                    if name then
+                        if unit == "player" then
+                            TuanJian.talentInfo[name] = TJ.GetPlayerTalentIndex()
+                            if TJ.IsWLK and (playerTreeDirty or not TuanJian.talentTreeInfo[name]) then
+                                TJ.SaveTalentTree(name, UnitGUID(unit), unit, false)
+                                playerTreeDirty = false
+                            end
+                        end
+                        local rank = UnitIsGroupLeader(unit) and 2 or 0
+                        buttons[i + 1]:FullUpdate(unit, name, rank, select(2, UnitClass(unit)), nil, UnitGroupRolesAssigned(unit))
+                    end
+                end
+                if TJ.IsEquipParty() then
+                    TJ.GetTalentInfo()
+                elseif buttons[1].name and not TuanJian.itemInfo[buttons[1].name] then
+                    TJ.ReadPlayerEquipment()
+                end
             end
         end
         UpdateTipsText()
@@ -802,7 +816,7 @@ TJ.Init(function()
         end
     end
 
-    C_Timer.NewTicker(5, TJ.UpdateEquipFrame)
+    C_Timer.NewTicker(5, function() TJ.UpdateEquipFrame() end)
 
     -- 计算平均装等
     do
@@ -865,6 +879,10 @@ TJ.Init(function()
     local f = CreateFrame("Frame")
     f:RegisterEvent("GROUP_ROSTER_UPDATE")
     f:RegisterEvent("UNIT_CONNECTION")
+    if TJ.IsForever then f:RegisterEvent("UNIT_PET") end
+    f:RegisterEvent("PLAYER_EQUIPMENT_CHANGED")
+    f:RegisterEvent("PLAYER_TALENT_UPDATE")
+    if TJ.IsForever then f:RegisterEvent("TRAIT_CONFIG_UPDATED") end
     f:RegisterEvent("PLAYER_ENTERING_WORLD")
     f:RegisterEvent("PLAYER_REGEN_DISABLED")
     f:RegisterEvent("PLAYER_REGEN_ENABLED")
@@ -876,6 +894,17 @@ TJ.Init(function()
                     TJ.UpdateRaidDamageBuffFrame()
                 end
             end)
+        elseif event == "UNIT_PET" then
+            TJ.UpdateRaidDamageBuffFrame()
+        elseif event == "PLAYER_TALENT_UPDATE" or event == "TRAIT_CONFIG_UPDATED" then
+            playerTreeDirty = true
+            if not IsInRaid() then
+                TJ.UpdateEquipFrame()
+            end
+        elseif event == "PLAYER_EQUIPMENT_CHANGED" then
+            if mainFrame:IsVisible() and not IsInGroup() then
+                TJ.ReadPlayerEquipment()
+            end
         elseif event == "UNIT_CONNECTION" then
             local unit = ...
             TJ.UpdateEquipFrame(TJ.GN(unit))
@@ -1442,9 +1471,8 @@ TJ.Init(function()
                 return { spellID = spellID, text = text, source = table.concat(labels, "／"), providers = providers }
             end
             local function MatchTallstrider(v)
-                local index = TJ.raidRosterName[v.name]
-                if not index then return MAYBE end
-                local _, familyID = UnitCreatureFamily("raidpet" .. index)
+                if not v.petUnit then return MAYBE end
+                local _, familyID = UnitCreatureFamily(v.petUnit)
                 if TJ.IsSecret(familyID) then return MAYBE end
                 if familyID == 12 then return YES end -- 陆行鸟
                 if not familyID then return MAYBE end
@@ -1470,8 +1498,8 @@ TJ.Init(function()
                         Source("HUNTER", L["猎人(陆行鸟)-尘雾之云"], nil, MatchTallstrider)),
                     Entry(25289, L["近战攻强+139"], Source("WARRIOR", L["战士-战斗怒吼"])),
                     Entry(25916, L["近战攻强+133"], Blessing(L["圣骑士-强效力量祝福"], 2)),
-                    Entry(25361, L["力量+53"], Source("SHAMAN", L["萨满-大地之力图腾"])),
-                    Entry(25359, L["敏捷+89"], graceOfAir),
+                    Entry(10442, L["力量+42"], Source("SHAMAN", L["萨满-大地之力图腾"])),
+                    Entry(10627, L["敏捷+77"], graceOfAir),
                     Entry(10614, L["风怒"], windfury),
                 },
                 {
@@ -1636,10 +1664,32 @@ TJ.Init(function()
             tinsert(tbl, v)
         end
 
-        local function Evaluate(entry, classCounts)
+        local function GetCoverageMembers()
+            if IsInRaid(1) then return TJ.raidRosterInfo end
+            local members = {}
+            if TJ.IsEquipParty() or not IsInGroup() then
+                for i = 0, GetNumSubgroupMembers() do
+                    local unit = i == 0 and "player" or "party" .. i
+                    local name = TJ.GN(unit)
+                    local _, class = UnitClass(unit)
+                    if name and class then
+                        tinsert(members, {
+                            name = name,
+                            class = class,
+                            guid = UnitGUID(unit),
+                            combatRole = UnitGroupRolesAssigned(unit),
+                            petUnit = i == 0 and "pet" or "partypet" .. i,
+                        })
+                    end
+                end
+            end
+            return members
+        end
+
+        local function Evaluate(entry, members, classCounts)
             local confirmed, possible = {}, {}
             local confirmedCache, possibleCache = {}, {}
-            for _, v in ipairs(TJ.raidRosterInfo) do
+            for _, v in ipairs(members) do
                 for _, provider in ipairs(entry.providers) do
                     local result = MatchProvider(v, provider, classCounts)
                     if result == YES then
@@ -1799,15 +1849,16 @@ TJ.Init(function()
 
         function TJ.UpdateRaidDamageBuffFrame()
             if not mainFrame:IsVisible() then return end
+            local members = GetCoverageMembers()
             local classCounts
             if TJ.IsForever then
                 classCounts = {}
-                for _, v in ipairs(TJ.raidRosterInfo) do
+                for _, v in ipairs(members) do
                     if v.class then classCounts[v.class] = (classCounts[v.class] or 0) + 1 end
                 end
             end
             for _, row in ipairs(frame.rows) do
-                local state, confirmed, possible = Evaluate(row.entry, classCounts)
+                local state, confirmed, possible = Evaluate(row.entry, members, classCounts)
                 row.confirmed = confirmed
                 row.possible = possible
                 row.hasBuff = state == YES

@@ -187,6 +187,19 @@ local function SendSystemMessage(msg)
 end
 ns.SendSystemMessage = SendSystemMessage
 
+local roleTexturePath = ns.Interface .. "Media\\textures\\role-"
+local foreverRoleTextures = {
+    TANK = roleTexturePath .. "tank",
+    HEALER = roleTexturePath .. "healer",
+    DAMAGER = roleTexturePath .. "damage",
+}
+foreverRoleTextures.MAINTANK = foreverRoleTextures.TANK
+
+function ns.SetForeverRoleTexture(icon, role)
+    icon:SetTexture(foreverRoleTextures[role] or foreverRoleTextures.DAMAGER)
+    icon:SetTexCoord(0, 1, 0, 1)
+end
+
 local function AddTexture(Texture, y, coord)
     if not Texture then
         return ""
@@ -197,10 +210,8 @@ local function AddTexture(Texture, y, coord)
     end
     local tex = ""
     local coord = coord or ""
-    if TJ.IsForever and (Texture == "MAINTANK" or Texture == "TANK" or Texture == "HEALER" or Texture == "DAMAGER") then
-        -- 保留原生菜单的Micro-GroupFinder材质，尺寸随文本缩放。
-        local role = Texture == "MAINTANK" and "TANK" or Texture
-        return CreateAtlasMarkup(GetMicroIconForRole(role), 0, 0)
+    if TJ.IsForever and foreverRoleTextures[Texture] then
+        return "|T" .. foreverRoleTextures[Texture] .. ":0:0|t"
     end
     if Texture == "MAINTANK" then -- 主坦克
         -- tex = "132064"

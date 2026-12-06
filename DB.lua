@@ -276,7 +276,9 @@ TJ.Init(function()
                 AddDB("ULDtitan", 603, "P6")
             end
         elseif TJ.IsForever then
-            AddDB("HSforever", -100, "P1", nil, L['海加尔峰'])
+            AddDB("OLforever", 249, "P1", nil, L['奥妮克希亚巢穴'])
+            AddDB("HSforever", 2981, "P1", nil, L['海加尔峰'])
+            AddDB("BDforever", 3052, "P1", nil, L['深穴'])
         end
 
         function TJ.GetFB(FB)
@@ -533,19 +535,30 @@ TJ.Init(function()
             TJ.defaultFB = "HSforever"
             TJ.defaultBossIndex = 1
 
+            AddDB("OLforever", { 1084, }, L["奥妮克希亚"], width, height, true)
+
             AddDB("HSforever", { 0, }, L["班达拉尔"], width, height, true)
-            AddDB("HSforever", { 0, }, L["迷时军团"], width, height, true)
-            AddDB("HSforever", { 0, }, L["老暮暗潜伏者"], width, height, true)
-            AddDB("HSforever", { 0, }, L["卡斯里斯"], width, height, true)
-            AddDB("HSforever", { 0, }, L["长者敏德雷尔"], width, height, true)
-            AddDB("HSforever", { 0, }, L["荆棘议会"], width, height, true)
-            AddDB("HSforever", { 0, }, L["荒野之王"], width, height, true)
             AddDB("HSforever", { 0, }, L["腐朽古树"], width, height, true)
-            AddDB("HSforever", { 0, }, L["希尔维斯翠丝"], width, height, true)
-            AddDB("HSforever", { 0, }, L["加拉里斯"], width, height, true)
+            AddDB("HSforever", { 3339, }, L["迷时军团"], width, height, true)
+            AddDB("HSforever", { 3340, }, L["希尔维斯翠丝"], width, height, true)
+            AddDB("HSforever", { 0, }, L["老暮暗潜伏者"], width, height, true)
+            AddDB("HSforever", { 3345, }, L["加拉里斯"], width, height, true)
+            AddDB("HSforever", { 0, }, L["卡斯里斯"], width, height, true)
             AddDB("HSforever", { 0, }, L["阿娜拉·寒风"], width, height, true)
+            AddDB("HSforever", { 3342, }, L["长者敏德雷尔"], width, height, true)
             AddDB("HSforever", { 0, }, L["追踪者静风"], width, height, true)
-            AddDB("HSforever", { 0, }, L["缚梦者尼苏斯"], width, height, true)
+            AddDB("HSforever", { 3347, }, L["荆棘议会"], width, height, true)
+            AddDB("HSforever", { 3348, }, L["缚梦者尼苏斯"], width, height, true)
+            AddDB("HSforever", { 0, }, L["荒野之王"], width, height, true)
+
+            AddDB("BDforever", { 3491, }, L["寒嚎"], width, height, true)
+            AddDB("BDforever", { 3486, }, L["长者纠爪"], width, height, true)
+            AddDB("BDforever", { 3489, }, L["恐网者卡利斯"], width, height, true)
+            AddDB("BDforever", { 3483, }, L["悲伤之井"], width, height, true)
+            AddDB("BDforever", { 3484, }, L["阿梅斯拉克斯"], width, height, true)
+            AddDB("BDforever", { 3487, }, L["德利纳尔·歌木"], width, height, true)
+            AddDB("BDforever", { 3485, }, L["拉弗斯与达莉莎"], width, height, true)
+            AddDB("BDforever", { 3490, }, L["索尼娅·暗影之谷"], width, height, true)
         end
     end
 

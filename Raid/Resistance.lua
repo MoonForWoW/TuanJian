@@ -256,6 +256,8 @@ function TJ.CreateResistanceFrame(FB, bossIndex, icon, titleString, resistanceID
             if talent then
                 self.talent:SetTexture(TJ.talentIcon[v.class][talent])
                 self.talent:SetTexCoord(unpack(TJ.iconTexCoord))
+            elseif TJ.IsForever then
+                ns.SetForeverRoleTexture(self.talent, v.combatRole)
             else
                 if v.combatRole == "TANK" then
                     self.talent:SetAtlas("ui-lfg-roleicon-tank")

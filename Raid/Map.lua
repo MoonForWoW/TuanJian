@@ -744,6 +744,8 @@ function TJ.CreateMapIcon(FB, bossIndex, index, v, width,
         local talent = TuanJian.talentInfo and TuanJian.talentInfo[v.name] or v.talent
         if talent then
             self.icon:SetTexture(TJ.talentIcon[v.class][talent])
+        elseif TJ.IsForever then
+            ns.SetForeverRoleTexture(self.icon, v.combatRole)
         else
             self.icon:SetAtlas("ui-lfg-roleicon-" .. v.combatRole:gsub("DAMAGER", "dps"))
         end
