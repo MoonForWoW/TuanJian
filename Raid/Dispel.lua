@@ -12,9 +12,6 @@ local pt = print
 local After = C_Timer.After
 local BG = TJ
 
-local realmID = GetRealmID()
-local player = UnitName("player")
-
 local mainFrame, list, db, db2
 local dispel = {}
 local typeName = {

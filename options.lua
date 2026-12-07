@@ -13,8 +13,6 @@ local After = C_Timer.After
 local BG = TJ
 local Round = ns.Round
 
-local realmID = GetRealmID()
-local player = UnitName("player")
 local GetAddOnMetadata = GetAddOnMetadata or C_AddOns.GetAddOnMetadata
 local IsAddOnLoaded = IsAddOnLoaded or C_AddOns.IsAddOnLoaded
 

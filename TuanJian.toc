@@ -45,6 +45,7 @@ Raid\BoardWA.lua
 exportMap.lua
 options.lua
 Thanks.lua
+Supplies.lua
 TuanJian.lua
 RaidTarget.lua
 TJ_WLK.lua

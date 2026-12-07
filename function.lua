@@ -5,8 +5,6 @@ local L = ns.L
 local RGB = ns.RGB
 
 local After = C_Timer.After
-local player = UnitName("player")
-local realmID = GetRealmID()
 local pt = print
 local r, g, b = GetClassColor(select(2, UnitClass("player")))
 local BG = TJ
@@ -377,7 +375,7 @@ end
 
 function TJ.ToName(fullName)
     local _player, _relamName = strsplit("-", fullName)
-    if not _relamName or _relamName == "" or _relamName == realmName_chat then
+    if not _relamName or _relamName == "" or _relamName == TJ.realmName then
         return _player
     else
         return fullName
@@ -1465,18 +1463,8 @@ end
 function TJ.SendMsgToRaid(tbl)
     local sendCD = TJ.sendCD2
     local t = 0
-    local function GetChannel()
-        for _, v in ipairs(TJ.raidRosterInfo) do
-            if v.name == player then
-                if v.rank == 2 or v.rank == 1 then
-                    return TuanJian.options.sendChannel
-                else
-                    return "RAID"
-                end
-            end
-        end
-    end
-    local channel = GetChannel()
+    local channel = (UnitIsGroupLeader("player") or UnitIsGroupAssistant("player"))
+        and TuanJian.options.sendChannel or "RAID"
     for i, texts in ipairs(tbl) do
         for _, text in ipairs(texts) do
             for _, message in ipairs(TJ.SplitChatMessage(text)) do

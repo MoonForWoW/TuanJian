@@ -14,8 +14,6 @@ local After = C_Timer.After
 local BG = TJ
 local Round = ns.Round
 
-local realmID = GetRealmID()
-local player = UnitName("player")
 local GetAddOnMetadata = GetAddOnMetadata or C_AddOns.GetAddOnMetadata
 local IsAddOnLoaded = IsAddOnLoaded or C_AddOns.IsAddOnLoaded
 
@@ -28,21 +26,22 @@ TJ.Init(function()
 
     -- 拖拽调队相关
     local MOVING_EQUIP_BUTTON = nil
-    local EQUIP_TARGET_INDEX = nil
     local assignmentMenu = nil
-    local EQUIP_MENU_UNIT = nil
+    local clickingMenuButton
+    local memberMenuOwners = {}
+    local traceMenuClick
 
     local bg1 = { .5, .5, .5, .7 }
     local bg2 = { 1, 1, 0, .5 }
-
-    -- 独立的 OnUpdate 帧（不挂在 mainFrame 上，避免冲突）
-    local dragUpdateFrame = CreateFrame("Frame")
-    dragUpdateFrame:Hide()
 
     ------------------------------------------------------
     -- 所有按钮锚定到 mainFrame，互不依赖（便于拖拽）
     ------------------------------------------------------
     local BT_W, BT_H = 125, 32 -- 按钮宽/高
+    local dragUpdateFrame = CreateFrame("Frame", nil, UIParent)
+    dragUpdateFrame:SetSize(BT_W, BT_H)
+    dragUpdateFrame:SetFrameStrata("HIGH")
+    dragUpdateFrame:Hide()
 
     -- 独立的高亮帧，置于最高层级，拖拽时覆盖在目标按钮上
     local highlightFrame = CreateFrame("Frame", nil, mainFrame, "BackdropTemplate")
@@ -71,15 +70,79 @@ TJ.Init(function()
         return "TOPLEFT", TJ.MainFrame, "TOPLEFT", x, y
     end
 
-    local function RestoreButtonPosition(bt)
-        bt:ClearAllPoints()
-        bt:SetPoint(GetButtonPoint(bt.index))
+    local function ClearMemberDrag()
+        local cell = MOVING_EQUIP_BUTTON
+        local visual = cell.visual
+        visual:ClearAllPoints()
+        visual:SetParent(cell)
+        visual:SetAllPoints(cell)
+        visual:SetBackdropColor(0, 0, 0, 0)
+        MOVING_EQUIP_BUTTON = nil
+        dragUpdateFrame:Hide()
+        dragUpdateFrame:SetScript("OnUpdate", nil)
+        highlightFrame:Hide()
     end
 
     local function HideEquipFrame()
         if _G.ZL and _G.ZL.equipFrame and not _G.ZL.equipFrame.click then
             _G.ZL.equipFrame:Hide()
         end
+    end
+
+    local function SyncMenuUnits()
+        if InCombatLockdown() then return end
+        for button, cell in pairs(memberMenuOwners) do
+            if button:GetParent() ~= cell then
+                button:SetParent(cell)
+                button:SetAllPoints(cell)
+            end
+            if button:GetAttribute("unit") ~= cell.unit then
+                button:SetAttribute("unit", cell.unit)
+            end
+            button:SetShown(cell.unit ~= nil)
+        end
+    end
+
+    local function EnableMemberMenu()
+        if InCombatLockdown() or not mainFrame:IsVisible() or MOVING_EQUIP_BUTTON then return end
+        if not next(memberMenuOwners) then
+            for _, cell in ipairs(buttons) do
+                -- 直接在成员格上接收硬件点击。进战由状态驱动解除父子和锚点关系。
+                local button = CreateFrame("Button", nil, UIParent, "SecureUnitButtonTemplate,SecureHandlerStateTemplate")
+                button:SetAttribute("_onstate-membercombat", [[
+                    if newstate == "combat" then
+                        self:Hide()
+                        self:ClearAllPoints()
+                        self:SetParent(nil)
+                    end
+                ]])
+                RegisterStateDriver(button, "membercombat", "[combat] combat; idle")
+                -- 由安全单位按钮执行内置菜单动作，避免经由插件设置的 menu-function。
+                button:RegisterForClicks("RightButtonUp")
+                button:SetAttribute("*type2", "togglemenu")
+                -- 安全按钮直接接收悬停和右键，左键继续穿透给原来的拖动按钮。
+                button:SetMouseMotionEnabled(true)
+                button:SetScript("OnEnter", function() cell:GetScript("OnEnter")(cell) end)
+                button:SetScript("OnLeave", function() cell:GetScript("OnLeave")(cell) end)
+                button:SetMouseClickEnabled(true)
+                button:SetPassThroughButtons("LeftButton", "MiddleButton", "Button4", "Button5")
+                -- 部分客户端的原生菜单不传 ownerFrame，只在本次安全点击内记录来源。
+                button:HookScript("OnMouseDown", function(_, key)
+                    if traceMenuClick and key == "RightButton" then traceMenuClick.down = "menu" end
+                end)
+                button:HookScript("PreClick", function(self)
+                    clickingMenuButton = self
+                    if traceMenuClick then traceMenuClick.preClick = true end
+                end)
+                button:HookScript("PostClick", function()
+                    clickingMenuButton = nil
+                    if traceMenuClick then traceMenuClick.postClick = true end
+                    HideEquipFrame()
+                end)
+                memberMenuOwners[button] = cell
+            end
+        end
+        SyncMenuUnits()
     end
 
     local function HideAssignmentMenu()
@@ -100,8 +163,9 @@ TJ.Init(function()
         local bt = CreateFrame("Button", name, UIParent, "SecureActionButtonTemplate,BackdropTemplate")
         bt:SetSize(125, 20)
         bt:SetAttribute("type1", "macro")
+        bt:SetAttribute("useOnKeyDown", false)
         bt:SetHighlightTexture("Interface/QuestFrame/UI-QuestTitleHighlight", "ADD")
-        bt:RegisterForClicks("AnyUp", "AnyDown")
+        bt:RegisterForClicks("LeftButtonUp")
         RegisterStateDriver(bt, "visibility", "[combat] hide; nop")
         local fs = bt:CreateFontString(nil, "OVERLAY")
         fs:SetFont(BIAOGE_TEXT_FONT, 14, "OUTLINE")
@@ -137,10 +201,11 @@ TJ.Init(function()
                 buttonDescription:Pick(MenuInputContext.MouseButton, buttonName)
             end)
             C_Timer.After(0, function()
-                if InCombatLockdown() or bt._assignmentMenuFrame ~= frame or not frame:IsShown() then return end
+                if InCombatLockdown() or bt._assignmentMenuFrame ~= frame or not frame:IsVisible() then return end
                 local left, top = frame:GetLeft(), frame:GetTop()
                 if not (left and top) then return end
                 bt:ClearAllPoints()
+                bt:SetScale(frame:GetEffectiveScale() / UIParent:GetEffectiveScale())
                 bt:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", left, top)
                 bt:SetSize(frame:GetWidth(), frame:GetHeight())
                 bt:SetFrameStrata(frame:GetFrameStrata())
@@ -200,6 +265,15 @@ TJ.Init(function()
         end
     end
 
+    local function SetMemberIcon(icon, atlas, texture, ...)
+        if atlas then
+            icon:SetAtlas(atlas)
+        else
+            icon:SetTexture(texture)
+        end
+        icon:SetTexCoord(...)
+    end
+
     -- 交换两个按钮的显示数据（异队换位后立即刷新，无需等待 GROUP_ROSTER_UPDATE）
     local function SwapButtonDisplay(btA, btB)
         btA.unit, btB.unit = btB.unit, btA.unit
@@ -237,24 +311,11 @@ TJ.Init(function()
             bt:UpdateMasterPosition()
         end
 
-        local btATex = btA.talent:GetTexture()
-        local btAAtlas = btA.talent:GetAtlas()
-        local btBTex = btB.talent:GetTexture()
-        local btBAtlas = btB.talent:GetAtlas()
-        if btBTex and (btBTex ~= 5171843 and btBTex ~= 8373329) then
-            btA.talent:SetTexture(btBTex)
-            btA.talent:SetTexCoord(unpack(TJ.iconTexCoord))
-        else
-            btA.talent:SetAtlas(btBAtlas)
-            btA.talent:SetTexCoord(0, 1, 0, 1)
-        end
-        if btATex and (btATex ~= 5171843 and btATex ~= 8373329) then
-            btB.talent:SetTexture(btATex)
-            btB.talent:SetTexCoord(unpack(TJ.iconTexCoord))
-        else
-            btB.talent:SetAtlas(btAAtlas)
-            btB.talent:SetTexCoord(0, 1, 0, 1)
-        end
+        local iconA, iconB = btA.talent, btB.talent
+        local atlas, texture = iconA:GetAtlas(), iconA:GetTexture()
+        local coords = { iconA:GetTexCoord() }
+        SetMemberIcon(iconA, iconB:GetAtlas(), iconB:GetTexture(), iconB:GetTexCoord())
+        SetMemberIcon(iconB, atlas, texture, unpack(coords))
     end
 
     local function GetGroupFirstIndex(group)
@@ -274,7 +335,7 @@ TJ.Init(function()
             if self.icon:GetTexture() then
                 self.master:SetPoint("LEFT", self.icon, "RIGHT", 0, 0)
             else
-                self.master:SetPoint("CENTER", self, "TOPLEFT", 2, -2)
+                self.master:SetPoint("CENTER", self.visual, "TOPLEFT", 2, -2)
             end
         end
 
@@ -397,16 +458,11 @@ TJ.Init(function()
         end
 
         function btMixin:OnMouseDown(button)
-            if button == "RightButton" and self.unit then
-                if TJ.IsForever and InCombatLockdown() then return end
-                EQUIP_MENU_UNIT = self.unit
-                CompactUnitFrame_OpenMenu(self, self.unit)
-                EQUIP_MENU_UNIT = nil
-                HideEquipFrame()
-            elseif button == "LeftButton" and self.unit then
+            if traceMenuClick and button == "RightButton" then traceMenuClick.down = "cell" end
+            if button == "LeftButton" and self.unit then
                 -- 精确记录单击点相对按钮中心的偏移（在 OnDragStart 之前触发）
                 local cx, cy = GetCursorPosition()
-                local scale = UIParent:GetEffectiveScale()
+                local scale = self:GetEffectiveScale()
                 cx, cy = cx / scale, cy / scale
                 local bx, by = self:GetCenter()
                 self._dragOffsetX = bx - cx
@@ -416,27 +472,31 @@ TJ.Init(function()
 
         function btMixin:OnDragStart()
             if not (IsInRaid(1) and TJ.IsLeader() and self.unit) then return end
-            if UnitAffectingCombat("player") or UnitAffectingCombat(self.unit) then return end
+            if InCombatLockdown() or UnitAffectingCombat("player") or UnitAffectingCombat(self.unit) then return end
             HideAssignmentMenu()
             MOVING_EQUIP_BUTTON = self
-            -- 保留当前屏幕坐标，切换到 UIParent（防止父框架裁剪，并提升层级）
-            local centerX, centerY = self:GetCenter()
-            self:ClearAllPoints()
-            self:SetParent(UIParent)
-            self:SetFrameStrata("HIGH")
-            self:SetPoint("CENTER", UIParent, "BOTTOMLEFT", centerX, centerY)
-            self:SetBackdropColor(unpack(bg1))
+            dragUpdateFrame:SetScale(self:GetEffectiveScale() / UIParent:GetEffectiveScale())
+            dragUpdateFrame:ClearAllPoints()
+            dragUpdateFrame:SetPoint("CENTER", UIParent, "BOTTOMLEFT", self:GetCenter())
+            local visual = self.visual
+            visual:ClearAllPoints()
+            visual:SetParent(dragUpdateFrame)
+            visual:SetAllPoints(dragUpdateFrame)
+            visual:SetBackdropColor(unpack(bg1))
             local lastTarget = nil
             dragUpdateFrame:SetScript("OnUpdate", function(frame, elapsed)
-                if not MOVING_EQUIP_BUTTON then return end
+                if InCombatLockdown() or UnitAffectingCombat("player") then
+                    ClearMemberDrag()
+                    return
+                end
                 HideEquipFrame()
                 local x, y = GetCursorPosition()
-                local scale = UIParent:GetEffectiveScale()
+                local scale = frame:GetEffectiveScale()
                 x, y = x / scale, y / scale
                 local ox = MOVING_EQUIP_BUTTON._dragOffsetX or 0
                 local oy = MOVING_EQUIP_BUTTON._dragOffsetY or 0
-                MOVING_EQUIP_BUTTON:ClearAllPoints()
-                MOVING_EQUIP_BUTTON:SetPoint("CENTER", UIParent, "BOTTOMLEFT", x + ox, y + oy)
+                frame:ClearAllPoints()
+                frame:SetPoint("CENTER", UIParent, "BOTTOMLEFT", x + ox, y + oy)
                 -- 检测光标下的目标按钮
                 local target = nil
                 for _, bt in ipairs(buttons) do
@@ -489,40 +549,24 @@ TJ.Init(function()
         end
 
         function btMixin:OnDragStop()
-            dragUpdateFrame:Hide()
-            dragUpdateFrame:SetScript("OnUpdate", nil)
             local source = MOVING_EQUIP_BUTTON
-            if source then
-                source:SetBackdropColor(0, 0, 0, 0)
-            end
-            -- 查找释放时光标所在的目标按钮
+            if source ~= self then return end
+            ClearMemberDrag()
+            if InCombatLockdown() or UnitAffectingCombat("player") then return end
             local target = nil
-            if source then
-                local x, y = GetCursorPosition()
-                local scale = UIParent:GetEffectiveScale()
-                x, y = x / scale, y / scale
-                for _, bt in ipairs(buttons) do
-                    if bt ~= source and bt:IsVisible() then
-                        local left, right, top, bottom = bt:GetLeft(), bt:GetRight(), bt:GetTop(), bt:GetBottom()
-                        if left and x >= left and x <= right and y <= top and y >= bottom then
-                            target = bt
-                            break
-                        end
+            local x, y = GetCursorPosition()
+            local scale = self:GetEffectiveScale()
+            x, y = x / scale, y / scale
+            for _, bt in ipairs(buttons) do
+                if bt ~= source and bt:IsVisible() then
+                    local left, right, top, bottom = bt:GetLeft(), bt:GetRight(), bt:GetTop(), bt:GetBottom()
+                    if left and x >= left and x <= right and y <= top and y >= bottom then
+                        target = bt
+                        break
                     end
                 end
             end
-            -- 恢复所有高亮
-            for _, bt in ipairs(buttons) do
-                bt:SetBackdropColor(0, 0, 0, 0)
-            end
-            highlightFrame:Hide()
-            -- 还原按钮到原始位置
-            if source then
-                source:SetParent(mainFrame)
-                source:SetFrameStrata("MEDIUM")
-                RestoreButtonPosition(source)
-            end
-            if source and target and source ~= target and source.unit
+            if target and source.unit
                 and not (UnitAffectingCombat("player") or UnitAffectingCombat(source.unit) or (target.unit and UnitAffectingCombat(target.unit))) then
                 local srcIdx = tonumber(source.unit:match("raid(%d+)"))
                 if srcIdx then
@@ -534,7 +578,7 @@ TJ.Init(function()
                             -- 同队且一方是队长（第一位），互换无效，跳过
                             if srcGroup == tgtGroup then
                                 if UnitIsGroupLeader(source.unit) or (target.unit and UnitIsGroupLeader(target.unit)) then
-                                    return
+                                    return EnableMemberMenu()
                                 end
                                 -- 同小队交换：借用一个其他小队的玩家作为桥梁（同队交换的逻辑来自MRT插件）
                                 local bridgeIdx = nil
@@ -572,8 +616,7 @@ TJ.Init(function()
                     end
                 end
             end
-            MOVING_EQUIP_BUTTON = nil
-            EQUIP_TARGET_INDEX = nil
+            EnableMemberMenu()
         end
 
         function btMixin:OnEnter(button)
@@ -581,15 +624,15 @@ TJ.Init(function()
             if not (f and f:IsVisible()) and TuanJian.options.onEnterShowEquip == 1 then
                 self:ShowEquipFrame()
             end
-            if self.unit then
-                self:SetBackdropColor(unpack(bg1))
+            if self.unit and self ~= MOVING_EQUIP_BUTTON then
+                self.visual:SetBackdropColor(unpack(bg1))
             end
         end
 
         function btMixin:OnLeave(button)
             HideEquipFrame()
             GameTooltip:Hide()
-            self:SetBackdropColor(0, 0, 0, 0)
+            if self ~= MOVING_EQUIP_BUTTON then self.visual:SetBackdropColor(0, 0, 0, 0) end
         end
 
         function btMixin:ShowEquipFrame(click)
@@ -609,14 +652,18 @@ TJ.Init(function()
     end
 
     local function CreateRaidButton(i)
-        local bt = CreateFrame("Button", nil, mainFrame, "BackdropTemplate")
-        bt:SetBackdrop({
+        local bt = CreateFrame("Button", nil, mainFrame)
+        local visual = CreateFrame("Frame", nil, bt, "BackdropTemplate")
+        visual:SetAllPoints(bt)
+        visual:EnableMouse(false)
+        bt.visual = visual
+        visual:SetBackdrop({
             bgFile = "Interface/ChatFrame/ChatFrameBackground",
             edgeFile = "Interface/ChatFrame/ChatFrameBackground",
             edgeSize = 1,
         })
-        bt:SetBackdropColor(0, 0, 0, 0)
-        bt:SetBackdropBorderColor(1, 1, 1, .2)
+        visual:SetBackdropColor(0, 0, 0, 0)
+        visual:SetBackdropBorderColor(1, 1, 1, .2)
         bt:SetSize(BT_W, BT_H)
         local sp, spf, srp, sx, sy = GetButtonPoint(i)
         bt:SetPoint(sp, spf, srp, sx, sy)
@@ -630,7 +677,7 @@ TJ.Init(function()
         end
         bt.index = i
         TJ.SetMixin(bt, btMixin)
-        bt:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+        bt:RegisterForClicks("LeftButtonUp")
         bt:RegisterForDrag("LeftButton")
         bt:SetScript("OnMouseDown", btMixin.OnMouseDown)
         bt:SetScript("OnDragStart", btMixin.OnDragStart)
@@ -638,21 +685,21 @@ TJ.Init(function()
         bt:SetScript("OnClick", btMixin.OnClick)
         tinsert(buttons, bt)
 
-        local tex = bt:CreateTexture(nil, "OVERLAY") -- 队长/助理
-        tex:SetPoint("CENTER", bt, "TOPLEFT", 2, -2)
+        local tex = visual:CreateTexture(nil, "OVERLAY") -- 队长/助理
+        tex:SetPoint("CENTER", visual, "TOPLEFT", 2, -2)
         tex:SetSize(12, 12)
         bt.icon = tex
 
-        local tex = bt:CreateTexture(nil, "OVERLAY") -- 拾取
+        local tex = visual:CreateTexture(nil, "OVERLAY") -- 拾取
         tex:SetSize(12, 12)
         bt.master = tex
 
-        local tex = bt:CreateTexture() -- 天赋
+        local tex = visual:CreateTexture() -- 天赋
         tex:SetPoint("TOPLEFT", 2, -2)
-        tex:SetPoint("BOTTOMRIGHT", bt, "BOTTOMLEFT", bt:GetHeight() - 2, 2)
+        tex:SetPoint("BOTTOMRIGHT", visual, "BOTTOMLEFT", bt:GetHeight() - 2, 2)
         bt.talent = tex
 
-        local text = bt:CreateFontString()
+        local text = visual:CreateFontString()
         text:SetFont(BIAOGE_TEXT_FONT, 12, "OUTLINE")
         text:SetPoint("BOTTOM", bt.talent, "BOTTOM", 0, 0)
         text:SetTextColor(.5, .5, .5)
@@ -660,7 +707,7 @@ TJ.Init(function()
         text:Hide()
         bt.onlineText = text
 
-        local text = bt:CreateFontString()
+        local text = visual:CreateFontString()
         text:SetFont(BIAOGE_TEXT_FONT, 14, "OUTLINE")
         text:SetPoint("TOPLEFT", bt.talent, "TOPRIGHT", 2, 0)
         text:SetWidth(bt:GetWidth() - bt.talent:GetWidth() - 5)
@@ -668,14 +715,14 @@ TJ.Init(function()
         text:SetWordWrap(false)
         bt.nameText = text
 
-        local text = bt:CreateFontString()
+        local text = visual:CreateFontString()
         text:SetFont(BIAOGE_TEXT_FONT, 12, "OUTLINE")
         text:SetPoint("BOTTOMLEFT", bt.talent, "BOTTOMRIGHT", 2, 0)
         text:SetJustifyH("LEFT")
         text:SetWordWrap(false)
         bt.infoText = text
 
-        local text = bt:CreateFontString()
+        local text = visual:CreateFontString()
         text:SetFont(BIAOGE_TEXT_FONT, 12, "OUTLINE")
         text:SetPoint("LEFT", bt.infoText, "RIGHT", 2, 0)
         bt.enchantText = text
@@ -684,6 +731,54 @@ TJ.Init(function()
     end
     for i = 1, 40 do
         CreateRaidButton(i)
+    end
+
+    mainFrame:HookScript("OnHide", function()
+        if MOVING_EQUIP_BUTTON then ClearMemberDrag() end
+    end)
+
+    -- 在实际右键按下时取样，松开后一帧汇总本次点击，避免把悬停当成点击。
+    local menuTraceEvents
+    function TJ.TraceMemberMenu()
+        if not menuTraceEvents then
+            menuTraceEvents = CreateFrame("Frame")
+            menuTraceEvents:SetScript("OnEvent", function(self, event, key)
+                if key ~= "RightButton" then return end
+                local trace = traceMenuClick
+                if not trace then return end
+                if event == "GLOBAL_MOUSE_DOWN" then
+                    for button, cell in pairs(memberMenuOwners) do
+                        if cell:IsVisible() and MouseIsOver(cell) then
+                            local foci = GetMouseFoci()
+                            trace.unit = cell.unit or "empty"
+                            trace.bound = button:GetAttribute("unit") or "none"
+                            trace.focus = foci[1] == button and "menu" or foci[1] == cell and "cell" or "other"
+                            trace.menuFocus = false
+                            for _, focus in ipairs(foci) do
+                                if focus == button then trace.menuFocus = true end
+                            end
+                            trace.clickEnabled = button:IsMouseClickEnabled()
+                            trace.visible = button:IsVisible()
+                            break
+                        end
+                    end
+                elseif trace.unit then
+                    C_Timer.After(0, function()
+                        if traceMenuClick ~= trace then return end
+                        print("!TJ right", trace.unit, trace.bound, "focus", trace.focus,
+                            "menuFocus", trace.menuFocus, "clickEnabled", trace.clickEnabled,
+                            "visible", trace.visible, "down", trace.down or "none",
+                            "pre/post", not not trace.preClick, not not trace.postClick, "menu", trace.menu or "none")
+                        traceMenuClick = nil
+                        self:UnregisterAllEvents()
+                    end)
+                end
+            end)
+        end
+        traceMenuClick = {}
+        menuTraceEvents:RegisterEvent("GLOBAL_MOUSE_DOWN")
+        menuTraceEvents:RegisterEvent("GLOBAL_MOUSE_UP")
+        print("!TJ 请右键点击一个成员格。")
     end
 
     -- 右键菜单
@@ -699,7 +794,10 @@ TJ.Init(function()
         for _, menu in ipairs(menus) do
             Menu.ModifyMenu(menu, function(owner, description, contextData)
                 local unit = contextData and contextData.unit or owner and owner.unit
-                if not (unit and EQUIP_MENU_UNIT and unit == EQUIP_MENU_UNIT) then return end
+                local menuButton = contextData and contextData.ownerFrame or clickingMenuButton or owner
+                local cell = memberMenuOwners[menuButton]
+                if not (cell and unit and unit == cell.unit) then return end
+                if traceMenuClick then traceMenuClick.menu = menu end
                 CreateAssignmentMenuButtons(description, unit)
             end)
         end
@@ -809,6 +907,7 @@ TJ.Init(function()
                     TJ.ReadPlayerEquipment()
                 end
             end
+            EnableMemberMenu()
         end
         UpdateTipsText()
         if TJ.UpdateRaidDamageBuffFrame then
@@ -909,6 +1008,11 @@ TJ.Init(function()
             local unit = ...
             TJ.UpdateEquipFrame(TJ.GN(unit))
         elseif event == "PLAYER_REGEN_DISABLED" or event == "PLAYER_REGEN_ENABLED" then
+            if event == "PLAYER_REGEN_DISABLED" then
+                if MOVING_EQUIP_BUTTON then ClearMemberDrag() end
+            else
+                TJ.UpdateEquipFrame()
+            end
             UpdateTipsText()
         elseif event == "PLAYER_ENTERING_WORLD" then
             self:UnregisterEvent("PLAYER_ENTERING_WORLD")

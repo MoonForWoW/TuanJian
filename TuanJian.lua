@@ -12,8 +12,6 @@ local pt = print
 local After = C_Timer.After
 local BG = TJ
 
-local realmID = GetRealmID()
-local player = UnitName("player")
 local GetAddOnMetadata = GetAddOnMetadata or C_AddOns.GetAddOnMetadata
 local IsAddOnLoaded = IsAddOnLoaded or C_AddOns.IsAddOnLoaded
 local DisableAddOn = DisableAddOn or C_AddOns.DisableAddOn
@@ -153,6 +151,9 @@ TJ.Init(function()
         end)
 
         TJ.InitThanksPage()
+        if TJ.IsForever then
+            TJ.suppliesMainFrame = TJ.CreateSuppliesPage()
+        end
 
         -- 更新日记窗口
         TJ.Init2(function()
@@ -313,6 +314,7 @@ TJ.Init(function()
         TJ.gjMainFrameTabNum = 8
         TJ.equipMainFrameTabNum = 9
         TJ.thanksMainFrameTabNum = 10
+        TJ.suppliesMainFrameTabNum = 11
 
         local r, g, b = GetClassRGB(nil, "player")
         local blackup = CreateColor(.3, .3, .3, .7)
@@ -354,7 +356,7 @@ TJ.Init(function()
                     TJ.sendButton:UpdateParent(v.frame)
                     TJ.autoButton:UpdateParent(v.frame)
                     TJ.talentButton:UpdateParent(v.frame)
-                    local showActionButtons = v.frame ~= TJ.thanksMainFrame
+                    local showActionButtons = v.frame ~= TJ.thanksMainFrame and v.frame ~= TJ.suppliesMainFrame
                     TJ.sendButton:SetShown(showActionButtons)
                     TJ.autoButton:SetShown(showActionButtons)
                     TJ.talentButton:SetShown(showActionButtons)
@@ -426,6 +428,9 @@ TJ.Init(function()
             local bt = TJ.Create_TabButton(TJ.buffMainFrameTabNum, L["BUFF"], TJ.buffMainFrame)
         end
         local bt = TJ.Create_TabButton(TJ.equipMainFrameTabNum, L["团队"], TJ.equipMainFrame)
+        if TJ.IsForever then
+            TJ.Create_TabButton(TJ.suppliesMainFrameTabNum, L["消耗品"], TJ.suppliesMainFrame)
+        end
         local bt = TJ.Create_TabButton(TJ.optionMainFrameTabNum, L["设置"], TJ.optionMainFrame)
         local bt = TJ.Create_TabButton(TJ.thanksMainFrameTabNum, L["感谢"], TJ.thanksMainFrame)
 
@@ -957,7 +962,7 @@ TJ.Init(function()
                 After(t, function()
                     local newTbl = {}
                     for i, v in ipairs(playerTbl) do
-                        if (BGDEBUG or v.player ~= player) and UnitInRaid(v.player) then
+                        if (BGDEBUG or v.player ~= TJ.myName) and UnitInRaid(v.player) then
                             if not newTbl[v.player] then
                                 newTbl[v.player] = {}
                             end
@@ -1010,7 +1015,7 @@ TJ.Init(function()
         local function Ban(self, event, msg, _, l, cs, t, flag, channelId, ...)
             if TuanJian.options.banSendWhisper == 1 then
                 if msg:find(L["通知: 你的任务=>"]) then
-                    if event ~= "CHAT_MSG_WHISPER" or t == player then
+                    if event ~= "CHAT_MSG_WHISPER" or t == TJ.myName then
                         return true
                     end
                 end
@@ -2006,7 +2011,7 @@ do
                     }
                     tinsert(TJ.raidRosterInfo, v)
                     TJ.raidRosterName[name] = i
-                    if name == player and rank == 2 then
+                    if name == TJ.myName and rank == 2 then
                         TJ.ImLeader = true
                     end
                     if guid then

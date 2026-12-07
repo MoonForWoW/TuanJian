@@ -10,9 +10,6 @@ local pt = print
 local After = C_Timer.After
 local BG = TJ
 
-local realmID = GetRealmID()
-local player = UnitName("player")
-
 local prefix = "BiaoGeAIMap"
 local prefixCount = 10
 local prefixIndex = 0

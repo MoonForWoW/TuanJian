@@ -10,10 +10,6 @@ local pt = print
 local After = C_Timer.After
 local BG = TJ
 
-local realmID = GetRealmID()
-local player = UnitName("player")
-
-
 local T = {}
 local FB = "HOF"
 local bossIndex = 2

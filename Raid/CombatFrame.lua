@@ -10,9 +10,6 @@ local pt = print
 local After = C_Timer.After
 local BG = TJ
 
-local realmID = GetRealmID()
-local player = UnitName("player")
-
 TJ.cacheCombatRole = {}
 
 -- 面板和其内部控件按历史最大用量复用；不进入 SavedVariables。

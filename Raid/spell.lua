@@ -9,9 +9,6 @@ local pt = print
 local After = C_Timer.After
 local BG = TJ
 
-local realmID = GetRealmID()
-local player = UnitName("player")
-
 if TJ.verLess3 then
     ns.sp = {
         ["致伤毒药"] = { 57975, 57974, 27189, 13224, 13223, 13222, 13218, },

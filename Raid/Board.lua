@@ -10,9 +10,6 @@ local pt                 = print
 local After              = C_Timer.After
 local BG                 = TJ
 
-local realmID            = GetRealmID()
-local player             = UnitName("player")
-
 local IsAddOnLoaded      = IsAddOnLoaded or C_AddOns.IsAddOnLoaded
 local LoadAddOn          = LoadAddOn or C_AddOns.LoadAddOn
 

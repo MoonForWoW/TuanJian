@@ -6,8 +6,6 @@ local RGB = ns.RGB
 
 local AddTexture = ns.AddTexture
 local After = C_Timer.After
-local player = UnitName("player")
-local realmID = GetRealmID()
 
 local pt = print
 local r, g, b = GetClassColor(select(2, UnitClass("player")))

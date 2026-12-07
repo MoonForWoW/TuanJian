@@ -10,9 +10,6 @@ local pt = print
 local After = C_Timer.After
 local BG = TJ
 
-local realmID = GetRealmID()
-local player = UnitName("player")
-
 local auraInstanceIDTbl = {}
 local guidIndex = 100
 local SaveGUID

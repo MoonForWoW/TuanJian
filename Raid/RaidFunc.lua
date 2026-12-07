@@ -10,9 +10,6 @@ local pt = print
 local After = C_Timer.After
 local BG = TJ
 
-local realmID = GetRealmID()
-local player = UnitName("player")
-
 local rowHeight = 18
 local editHeight = 20
 

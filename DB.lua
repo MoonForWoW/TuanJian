@@ -3,8 +3,6 @@ local AddonName, ns = ...
 local L = ns.L
 local After = C_Timer.After
 local pt = print
-local player = UnitName("player")
-local realmID = GetRealmID()
 
 local GetAddOnMetadata = GetAddOnMetadata or C_AddOns.GetAddOnMetadata
 
@@ -176,27 +174,47 @@ do
     TJ.Init(function()
         TJ.myName = TJ.GN()
     end)
-    TJ.realmName = GetRealmName()
-    local realmName_chat = GetRealmName():gsub(" %- ", "")
 
-    TJ.GFN = TJ.IsForever and function(name)
-            if not name then return end
+    if TJ.IsForever then
+        local function GetGameRule()
+            if C_GameRules.IsGameRuleActive(Enum.GameRule.PvPRuleset) then
+                return "PvP", 2
+            elseif C_GameRules.IsGameRuleActive(Enum.GameRule.RPRuleset) then
+                return "RP", 3
+            elseif C_GameRules.IsGameRuleActive(Enum.GameRule.HardcoreRuleset) then
+                return "HC", 4
+            else
+                return "PvE", 1
+            end
+        end
+        TJ.realmName, TJ.realmID = GetGameRule()
+    else
+        TJ.realmName = GetRealmName():gsub(" ", ""):gsub("%-", "")
+        TJ.realmID = GetRealmID()
+    end
+
+    if TJ.IsForever then
+        TJ.GFN = function(name)
             return name
         end
-        or function(name)
+        TJ.GSN = function(name)
+            return name
+        end
+    else
+        TJ.GFN = function(name)
             if not name then return end
             local name, realm = strsplit("-", name)
-            realm = realm or realmName_chat
+            realm = realm or TJ.realmName
             return name .. "-" .. realm
         end
-
-    function TJ.GSN(name)
-        if not name then return end
-        local name, realm = strsplit("-", name)
-        if not realm or realm == "" or realm == realmName_chat then
-            return name
-        else
-            return name .. "-" .. realm
+        TJ.GSN = function(name)
+            if not name then return end
+            local name, realm = strsplit("-", name)
+            if not realm or realm == "" or realm == TJ.realmName then
+                return name
+            else
+                return name .. "-" .. realm
+            end
         end
     end
 
@@ -1001,6 +1019,25 @@ TJ.Init(function()
     TuanJian.point.board = TuanJian.point.board or { "TOP", nil, "TOP", 0, -250 }
     TuanJian.options.boardTipsTime = TJ.IsTitan and 15 or 25
     TuanJian.options.onEnterShowEquip = TuanJian.options.onEnterShowEquip or 1
+
+    -- 战备页全局配置
+    if TJ.IsForever then
+        TuanJian.supplies = TuanJian.supplies or {}
+        local supplies = TuanJian.supplies
+        supplies.lastSpec = supplies.lastSpec or {}
+        supplies.collapsed = supplies.collapsed or {}
+        supplies.hiddenGroups = supplies.hiddenGroups or {}
+    end
+
+    -- 按角色保存
+    TuanJian.players = TuanJian.players or {}
+    TuanJian.players[TJ.realmID] = TuanJian.players[TJ.realmID] or {}
+    local players = TuanJian.players[TJ.realmID]
+    players[TJ.myName] = players[TJ.myName] or {}
+    TJ.playerDB = players[TJ.myName]
+    if TJ.IsForever then
+        TJ.playerDB.supplies = TJ.playerDB.supplies or {}
+    end
 
     -- 清空旧数据
     for _, FB in pairs({ "FL", "DS", "ICC", "RS" }) do
