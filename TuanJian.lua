@@ -1748,11 +1748,24 @@ TJ.Init(function()
             return best
         end
 
-        local function GetForeverTalent(configID)
+        local function GetForeverTalent(configID, unit)
             if not configID then return end
             local configInfo = C_Traits.GetConfigInfo(configID)
             local treeID = configInfo and configInfo.treeIDs and configInfo.treeIDs[1]
             if not treeID then return end
+            if select(2, UnitClass(unit)) == "PALADIN" then
+                -- 学了圣光誓约的奶骑可能在防护系投入更多点数。
+                for _, nodeID in ipairs(C_Traits.GetTreeNodes(treeID) or {}) do
+                    local node = C_Traits.GetNodeInfo(configID, nodeID)
+                    if node then
+                        for _, entryID in ipairs(node.entryIDsWithCommittedRanks) do
+                            local entry = C_Traits.GetEntryInfo(configID, entryID)
+                            local definition = entry and entry.definitionID and C_Traits.GetDefinitionInfo(entry.definitionID)
+                            if definition and definition.spellID == 1328548 then return 1 end
+                        end
+                    end
+                end
+            end
             local displayInfos = C_Traits.GetGroupDisplayInfoByTreeID(treeID)
             if not displayInfos or #displayInfos ~= 3 then return end
             local groupIDs = {}
@@ -1785,7 +1798,7 @@ TJ.Init(function()
             if TJ.IsForever then
                 local group = C_SpecializationInfo.GetActiveSpecGroup()
                 local configID = group and C_SpecializationInfo.GetCombatConfigIDForSpecGroup(group)
-                return GetForeverTalent(configID)
+                return GetForeverTalent(configID, "player")
             elseif TJ.verLess3 then
                 return GetClassicTalent("player", false)
             else
@@ -1821,7 +1834,7 @@ TJ.Init(function()
             local specIndex
             if TJ.IsForever then
                 -- 查看配置在 INSPECT_READY 后更新；读取失败时不覆盖已有天赋。
-                local ok, index = pcall(GetForeverTalent, Constants.TraitConsts.INSPECT_TRAIT_CONFIG_ID)
+                local ok, index = pcall(GetForeverTalent, Constants.TraitConsts.INSPECT_TRAIT_CONFIG_ID, unit)
                 if ok then specIndex = index end
             elseif TJ.verLess3 then
                 specIndex = GetClassicTalent(unit, true)

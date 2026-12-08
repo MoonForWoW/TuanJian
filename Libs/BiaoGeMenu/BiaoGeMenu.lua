@@ -44,13 +44,15 @@ local function HideTip()
     if tooltip then tooltip:Hide() end
 end
 
-local function ShowTip(frame, title, text)
-    if not title and not text then return end
+local function ShowTip(frame, title, text, link)
+    if not title and not text and not link then return end
     if not tooltip then
         tooltip = CreateFrame("GameTooltip", "BiaoGeMenuTooltip", UIParent, "GameTooltipTemplate")
     end
-    tooltip:SetOwner(frame, "ANCHOR_RIGHT")
+    local anchor = link and frame:GetCenter() > UIParent:GetWidth() / 2 and "ANCHOR_LEFT" or "ANCHOR_RIGHT"
+    tooltip:SetOwner(frame, anchor)
     tooltip:ClearLines()
+    if link then tooltip:SetHyperlink(link) end
     if title then tooltip:AddLine(title, 1, .82, 0, true) end
     if text then tooltip:AddLine(text, 1, 1, 1, true) end
     tooltip:Show()
@@ -156,8 +158,10 @@ local function UpdateRowState(row)
     local actionDisabled = action and not not Value(action.disabled) or false
     row.disabledState, row.actionDisabledState = disabled, actionDisabled
     row.Highlight:SetAlpha((disabled or item.isTitle or item.separator) and 0 or .25)
+    local gray = Value(item.textGray)
     if item.isTitle then row.text:SetTextColor(1, .82, 0)
-    elseif disabled then row.text:SetTextColor(.45, .45, .45)
+    elseif disabled or Value(item.muted) then row.text:SetTextColor(.45, .45, .45)
+    elseif gray then row.text:SetTextColor(gray, gray, gray)
     else row.text:SetTextColor(.92, .95, 1) end
     row.checkBackground:SetAlpha(disabled and .45 or 1)
     row.check:SetAlpha(disabled and .45 or 1)
@@ -280,7 +284,7 @@ local function NewRow(panel)
         if item.menuList and not IsItemDisabled(item) then
             Build(panel.level + 1, Value(item.menuList), self)
         end
-        ShowTip(self, item.tooltipTitle, item.tooltipText)
+        ShowTip(self, item.tooltipTitle, item.tooltipText, item.tooltipLink)
         if item.onEnter then item.onEnter(self, item) end
     end)
     row:SetScript("OnLeave", function(self)
@@ -299,7 +303,13 @@ local function NewRow(panel)
         if not item.keepShownOnClick then Menu:Close() end
         if item.func then item.func(self, item.arg1, item.arg2, mouseButton) end
         if item.keepShownOnClick and Menu:IsOpen(currentOwner) then
-            UpdateCheck(self)
+            for i = 1, panel.numButtons do
+                UpdateCheck(panel.rows[i])
+            end
+            if panel.level > 1 then
+                local _, parentRow = panel:GetPoint()
+                if parentRow.item.muted or parentRow.item.textGray then UpdateRowState(parentRow) end
+            end
         end
         if clickSound then PlayMenuSound(SOUNDKIT.U_CHAT_SCROLL_BUTTON) end
     end)

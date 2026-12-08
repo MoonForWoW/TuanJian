@@ -1026,7 +1026,7 @@ TJ.Init(function()
         local supplies = TuanJian.supplies
         supplies.lastSpec = supplies.lastSpec or {}
         supplies.collapsed = supplies.collapsed or {}
-        supplies.hiddenGroups = supplies.hiddenGroups or {}
+        supplies.hiddenItems = supplies.hiddenItems or {}
     end
 
     -- 按角色保存

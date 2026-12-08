@@ -2,6 +2,8 @@ local addonName, ns = ...
 if not TJ.IsForever then return end
 
 local L = ns.L
+local expandIcon = ns.Interface .. "Media\\textures\\supplies-expand.tga"
+local collapseIcon = ns.Interface .. "Media\\textures\\supplies-collapse.tga"
 local items = {
     [13512] = { L["超级能量合剂"], L["法伤+150"] },
     [13511] = { L["精炼智慧合剂"], L["法力上限+2000"] },
@@ -230,6 +232,7 @@ local lists = {
         meleeStatElixirs,
         attackPower,
         holyDamage,
+        mana,
         { "食物", L["互斥"], 20452, 250071, 250070, 13935, 13933 },
         { "武器附魔", L["互斥"], 287980, 12404, 12643, 20750 },
         physicalManaPotions,
@@ -356,19 +359,26 @@ local categoryNames = {
     "食物", "武器附魔", "药水", "回复道具",
 }
 -- 新分类尚未指定位置时，自动追加到过滤器末尾。
-local seenCategories = {}
+local categoryItems = {}
 for _, name in ipairs(categoryNames) do
-    seenCategories[name] = true
+    categoryItems[name] = {}
 end
 for _, class in ipairs(classOrder) do
     for _, key in ipairs(classes[class]) do
         lists[key].class = class
         for _, group in ipairs(lists[key]) do
             local name = group[1]
-            if not seenCategories[name] then
-                seenCategories[name] = true
+            if not categoryItems[name] then
+                categoryItems[name] = {}
                 table.insert(categoryNames, name)
                 categoryLabels[name] = L[name]
+            end
+            local ids = categoryItems[name]
+            for i = 3, #group do
+                local option = group[i]
+                for _, id in ipairs(type(option) == "table" and option or { option }) do
+                    if not tContains(ids, id) then table.insert(ids, id) end
+                end
             end
         end
     end
@@ -450,11 +460,12 @@ local function searchAuctionHouse(row)
 end
 
 local function tooltip(row)
-    GameTooltip:SetOwner(row, "ANCHOR_RIGHT")
+    GameTooltip:SetOwner(row, TJ.ButtonIsInRight(row) and "ANCHOR_LEFT" or "ANCHOR_RIGHT")
     GameTooltip:SetHyperlink("item:" .. row.itemID)
     if openAuctionFrame() then
         GameTooltip:AddLine(L["点击：在拍卖行搜索此物品。"], 1, .82, 0, true)
     end
+    GameTooltip:AddLine(L["Alt+右键：隐藏此物品。"], 1, .82, 0, true)
     GameTooltip:Show()
 end
 
@@ -463,6 +474,14 @@ function TJ.CreateSuppliesPage()
     page:SetAllPoints()
     page:Hide()
     local db = TuanJian.supplies
+    local hiddenItems = db.hiddenItems
+    for name, ids in pairs(categoryItems) do
+        hiddenItems[name] = hiddenItems[name] or {}
+        if db.hiddenGroups and db.hiddenGroups[name] then
+            for _, id in ipairs(ids) do hiddenItems[name][id] = true end
+        end
+    end
+    db.hiddenGroups = nil
     local character = TJ.playerDB.supplies
     if not lists[character.spec] then
         local _, class = UnitClass("player")
@@ -497,7 +516,7 @@ function TJ.CreateSuppliesPage()
         text:SetJustifyH("LEFT")
         return text
     end
-    attributeLabel(columns, headerFontSize, true):SetText(L["属性"])
+    attributeLabel(columns, headerFontSize, true):SetText(L["效果"])
     label(columns, headerFontSize, "RIGHT", -120, 0, true):SetText(L["已有"])
     label(columns, headerFontSize, "RIGHT", -6, 0, true):SetText(L["价格"])
 
@@ -520,17 +539,42 @@ function TJ.CreateSuppliesPage()
             return
         end
         local options = {}
-        local hidden = db.hiddenGroups
         for _, name in ipairs(categoryNames) do
+            local ids, hidden = categoryItems[name], hiddenItems[name]
+            local function setAll(value)
+                for _, id in ipairs(ids) do hidden[id] = value end
+                refresh()
+            end
+            local submenu = {
+                { text = L["勾选全部"], notCheckable = true, keepShownOnClick = true, func = function() setAll(nil) end },
+                { text = L["取消勾选全部"], notCheckable = true, keepShownOnClick = true, func = function() setAll(true) end },
+                { separator = true },
+            }
+            for _, id in ipairs(ids) do
+                local icon = select(5, GetItemInfoInstant(id)) or 134400
+                table.insert(submenu, {
+                    text = ("|T%s:16:16|t %s"):format(icon, GetItemInfo(id) or items[id][1]),
+                    tooltipLink = "item:" .. id,
+                    isNotRadio = true,
+                    keepShownOnClick = true,
+                    checked = function() return not hidden[id] end,
+                    func = function()
+                        hidden[id] = not hidden[id] or nil
+                        refresh()
+                    end,
+                })
+            end
             table.insert(options, {
                 text = categoryLabels[name],
-                isNotRadio = true,
-                keepShownOnClick = true,
-                checked = function() return not hidden[name] end,
-                func = function()
-                    hidden[name] = not hidden[name] or nil
-                    scroll:SetVerticalScroll(0)
-                    refresh()
+                notCheckable = true,
+                menuList = submenu,
+                textGray = function()
+                    local hiddenCount = 0
+                    for _, id in ipairs(ids) do
+                        if hidden[id] then hiddenCount = hiddenCount + 1 end
+                    end
+                    if hiddenCount == #ids then return .45 end
+                    if hiddenCount > 0 then return .72 end
                 end,
             })
         end
@@ -540,23 +584,14 @@ function TJ.CreateSuppliesPage()
         if menu:IsOpen(self) then menu:Close() end
     end)
     local emptyText = label(content, rowFontSize, "TOP", 0, -12)
-    emptyText:SetText(L["请在过滤器中勾选要显示的类别。"])
+    emptyText:SetText(L["请在过滤器中勾选要显示的物品。"])
     local toggleAll = TJ.CreateButton(page)
     toggleAll:SetSize(78, 22)
     toggleAll:SetPoint("RIGHT", filter, "LEFT", -10, 0)
     toggleAll:SetScript("OnClick", function()
         TJ.PlaySound(1)
-        if toggleAll.collapse then
-            for _, name in ipairs(categoryNames) do
-                db.collapsed[name] = true
-            end
-        else
-            for _, group in ipairs(lists[character.spec]) do
-                local name = group[1]
-                if not db.hiddenGroups[name] then
-                    db.collapsed[name] = nil
-                end
-            end
+        for _, name in ipairs(categoryNames) do
+            db.collapsed[name] = toggleAll.collapse or nil
         end
         scroll:SetVerticalScroll(0)
         refresh()
@@ -570,7 +605,11 @@ function TJ.CreateSuppliesPage()
             bg:SetAllPoints()
             bg:SetColorTexture(.18, .28, .37, .4)
             header:SetHighlightTexture("Interface/QuestFrame/UI-QuestTitleHighlight")
-            header.title = label(header, 15, "LEFT", 6, 0, true)
+            header.toggleIcon = header:CreateTexture(nil, "ARTWORK")
+            header.toggleIcon:SetSize(16, 16)
+            header.toggleIcon:SetPoint("LEFT", 4, 0)
+            header.title = label(header, 15, "LEFT", 23, 0, true)
+            header.toggleIcon:SetVertexColor(header.title:GetTextColor())
             header.status = label(header, 15, "RIGHT", -6, 0)
             header:SetScript("OnClick", function()
                 TJ.PlaySound(1)
@@ -599,7 +638,16 @@ function TJ.CreateSuppliesPage()
                     row.price:SetWidth(108)
                     row.price:SetJustifyH("RIGHT")
                     row:RegisterForClicks("LeftButtonUp", "RightButtonUp")
-                    row:SetScript("OnClick", searchAuctionHouse)
+                    row:SetScript("OnClick", function(self, button)
+                        if button == "RightButton" and IsAltKeyDown() then
+                            hiddenItems[group[1]][self.id] = true
+                            TJ.PlaySound(1)
+                            GameTooltip:Hide()
+                            refresh()
+                            return
+                        end
+                        searchAuctionHouse(self)
+                    end)
                     row:SetScript("OnEnter", tooltip)
                     row:SetScript("OnLeave", function() GameTooltip:Hide() end)
                     table.insert(rows, row)
@@ -620,6 +668,7 @@ function TJ.CreateSuppliesPage()
         local spec = character.spec
         views[spec] = views[spec] or build(spec)
         local y = 0
+        local anyExpanded = false
         local function place(frame, height)
             frame:ClearAllPoints()
             frame:SetPoint("TOPLEFT", content, "TOPLEFT", 0, -y)
@@ -633,16 +682,31 @@ function TJ.CreateSuppliesPage()
         local function showGroup(view, group)
             local folded = db.collapsed[group[1]]
             local header = view.header
-            place(header, 22)
-            header.title:SetText((folded and "+  " or "−  ") .. categoryLabels[group[1]] .. (group[2] and L["（%s）"]:format(group[2]) or ""))
+            header:Hide()
+            header.toggleIcon:SetTexture(folded and expandIcon or collapseIcon)
+            header.title:SetText(categoryLabels[group[1]] .. (group[2] and L["（%s）"]:format(group[2]) or ""))
             local ready = false
+            local hidden = hiddenItems[group[1]]
             for n, rows in ipairs(view.options) do
+                local hideSet = false
+                if group[2] == L["任选一套"] then
+                    for _, row in ipairs(rows) do
+                        if hidden[row.id] then hideSet = true break end
+                    end
+                end
                 local complete = true
+                local visible = false
                 for _, row in ipairs(rows) do
                     local id, item = row.id, items[row.id]
-                    local count = GetItemCount(id, false)
-                    if count == 0 then complete = false end
-                    if folded then
+                    local selected = not hideSet and not hidden[id]
+                    local count
+                    if selected then
+                        visible = true
+                        if not header:IsShown() then place(header, 22) end
+                        count = GetItemCount(id, false)
+                        if count == 0 then complete = false end
+                    end
+                    if folded or not selected then
                         row:Hide()
                     else
                         place(row, 22)
@@ -663,20 +727,17 @@ function TJ.CreateSuppliesPage()
                         end
                     end
                 end
-                if complete then ready = true end
+                if visible and complete then ready = true end
             end
             header.status:SetText(ready and "|cff77dd88" .. L["已携带"] .. "|r" or L["未备齐"])
-            y = y + 3
+            if header:IsShown() then
+                y = y + 3
+                anyExpanded = anyExpanded or not folded
+            end
         end
-        local anyExpanded = false
         for index, view in ipairs(views[spec]) do
             local group = lists[spec][index]
-            if db.hiddenGroups[group[1]] then
-                hideGroup(view)
-            else
-                showGroup(view, group)
-                anyExpanded = anyExpanded or not db.collapsed[group[1]]
-            end
+            showGroup(view, group)
         end
         toggleAll.collapse = anyExpanded
         local enabled = y > 0
@@ -756,6 +817,89 @@ function TJ.CreateSuppliesPage()
         local specs = classes[class]
         for i, key in ipairs(specs) do createSpecButton(key, i) end
     end
+
+    -- 拖动调整消耗品页高度
+    do
+        local main = TJ.MainFrame
+        local previousHeight, startY, startHeight
+        local resize = CreateFrame("Button", nil, page)
+        resize:SetSize(18, 18)
+        resize:SetPoint("BOTTOMRIGHT", -1, 1)
+        resize:SetNormalTexture("Interface/ChatFrame/UI-ChatIM-SizeGrabber-Down")
+        resize:SetHighlightTexture("Interface/ChatFrame/UI-ChatIM-SizeGrabber-Highlight")
+        resize:SetPushedTexture("Interface/ChatFrame/UI-ChatIM-SizeGrabber-Up")
+
+        local function setHeightKeepingTop(height)
+            local delta = main:GetHeight() - height
+            if delta == 0 then return end
+            local point, relativeTo, relativePoint, x, y = main:GetPoint()
+            main:SetHeight(height)
+            if not point:find("TOP") then
+                -- 沿用主窗口的锚点，仅补偿高度变化引起的顶边位移。
+                local offset = point:find("BOTTOM") and delta or delta / 2
+                main:SetPoint(point, relativeTo, relativePoint, x, y + offset)
+            end
+        end
+        local function setPageHeight(height)
+            setHeightKeepingTop(math.min(1000, math.max(previousHeight, math.floor(height + .5))))
+        end
+        local function moveIntoView()
+            local left, bottom, width, height = main:GetRect()
+            local right, top = left + width, bottom + height
+            for _, tab in ipairs(TJ.tabButtons) do
+                local button = tab.button
+                if button:IsShown() then
+                    right = math.max(right, button:GetRight())
+                    bottom = math.min(bottom, button:GetBottom())
+                end
+            end
+            local scale = UIParent:GetEffectiveScale() / main:GetEffectiveScale()
+            local dx = math.max(-left, math.min(0, UIParent:GetWidth() * scale - right))
+            local dy = math.min(UIParent:GetHeight() * scale - top, math.max(0, -bottom))
+            if dx ~= 0 or dy ~= 0 then
+                local point, relativeTo, relativePoint, x, y = main:GetPoint()
+                main:SetPoint(point, relativeTo, relativePoint, x + dx, y + dy)
+            end
+        end
+        local function dragHeight()
+            local _, y = GetCursorPosition()
+            setPageHeight(startHeight + (startY - y) / main:GetEffectiveScale())
+        end
+        local function stopResize()
+            if not startY then return end
+            resize:SetScript("OnUpdate", nil)
+            db.height = main:GetHeight()
+            startY = nil
+        end
+        resize:RegisterForDrag("LeftButton")
+        resize:SetScript("OnDragStart", function()
+            startHeight = main:GetHeight()
+            startY = select(2, GetCursorPosition())
+            resize:SetScript("OnUpdate", dragHeight)
+            GameTooltip:Hide()
+        end)
+        resize:SetScript("OnDragStop", stopResize)
+        resize:SetScript("OnEnter", function(self)
+            GameTooltip:SetOwner(self, "ANCHOR_LEFT")
+            GameTooltip:SetText(L["上下拖动以调整界面高度"])
+            GameTooltip:Show()
+        end)
+        resize:SetScript("OnLeave", function() GameTooltip:Hide() end)
+
+        page:SetScript("OnShow", function()
+            if TJ.UpdateMainFrameSizeFrame then TJ.UpdateMainFrameSizeFrame:SetScript("OnUpdate", nil) end
+            previousHeight = main:GetHeight()
+            if db.height then
+                setPageHeight(db.height)
+            end
+            moveIntoView()
+        end)
+        page:SetScript("OnHide", function()
+            stopResize()
+            if previousHeight then setHeightKeepingTop(previousHeight) end
+        end)
+    end
+
     local queued = false
     page:SetScript("OnEvent", function(_, event, arg, success)
         if event == "ITEM_KEY_ITEM_INFO_RECEIVED" then
@@ -782,7 +926,7 @@ function TJ.CreateSuppliesPage()
             if page:IsVisible() then refresh() end
         end)
     end)
-    page:SetScript("OnShow", function()
+    page:HookScript("OnShow", function()
         TJ.exportTJButton_UpdateShow()
         page:RegisterEvent("BAG_UPDATE_DELAYED")
         page:RegisterEvent("GET_ITEM_INFO_RECEIVED")
@@ -792,7 +936,7 @@ function TJ.CreateSuppliesPage()
         page:RegisterEvent("AUCTION_HOUSE_CLOSED")
         refresh()
     end)
-    page:SetScript("OnHide", function()
+    page:HookScript("OnHide", function()
         pendingAuctionItem = nil
         page:UnregisterAllEvents()
     end)

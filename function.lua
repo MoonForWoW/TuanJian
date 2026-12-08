@@ -460,7 +460,7 @@ function TJ.CreateMainFrame(name, titleText)
         edgeSize = 1,
     })
     f:SetBackdropBorderColor(r, g, b, TJ.borderAlpha)
-    f:SetPoint("CENTER")
+    f:SetPoint("CENTER",0,10)
     f:SetMovable(true)
     f:SetToplevel(true)
     f:SetScript("OnMouseUp", function(self)
@@ -1479,6 +1479,7 @@ function TJ.SendMsgToRaid(tbl)
 end
 
 function TJ.UpdateMainFrameSize()
+    if TJ.suppliesMainFrame and TJ.suppliesMainFrame:IsVisible() then return end
     if not TJ.UpdateMainFrameSizeFrame then
         TJ.UpdateMainFrameSizeFrame = CreateFrame("Frame")
     end
