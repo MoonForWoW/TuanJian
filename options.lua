@@ -1,5 +1,7 @@
 local AddonName, ns = ...
 
+local GetItemQualityColor = GetItemQualityColor or (C_Item and C_Item.GetItemQualityColor)
+
 local LibBG = ns.LibBG
 local L = ns.L
 
@@ -602,7 +604,7 @@ function TJ.InitOptions()
         local ontext = {
             L["密语关键词自动邀请"],
             L["当有玩家密语你指定内容时，自动邀请对方进组。"],
-            L["需要你是团长或助理时，该功能才会生效。"],
+            L["单人时可直接开组；已组队时需要是队长、团长或助理。"],
         }
         local f = O.CreateCheckButton(name, L["密语关键词自动邀请"], optionFrame, 30, height - h, ontext)
         TJ.options["button" .. name] = f
@@ -622,12 +624,14 @@ function TJ.InitOptions()
         end)
 
         -- 密语自动邀请
+        local function ShouldInviteByWhisper(msg)
+            if TuanJian.options.autoInviteByWhisper ~= 1 or TJ.IsSecret(msg) then return false end
+            local keyword = strtrim(TuanJian.options[keywordName] or ""):lower()
+            return keyword ~= "" and strtrim(msg):lower() == keyword and (not IsInGroup(1) or TJ.IsLeader())
+        end
+
         TJ.RegisterEvent("CHAT_MSG_WHISPER", function(self, event, msg, sender, ...)
-            if TJ.IsSecret(msg) then return end
-            if TuanJian.options.autoInviteByWhisper == 1 and TuanJian.options.autoInviteKeyword
-                and TuanJian.options.autoInviteKeyword ~= ""
-                and msg == TuanJian.options.autoInviteKeyword and TJ.IsLeader()
-            then
+            if not TJ.IsSecret(sender) and ShouldInviteByWhisper(msg) then
                 if not IsInRaid(1) and GetNumGroupMembers() == 5 then
                     ConvertToRaid()
                 end
@@ -635,37 +639,50 @@ function TJ.InitOptions()
             end
         end)
 
+        local function FindWhisperGameAccount(accountID)
+            local friendIndex = BNGetFriendIndex(accountID)
+            if not friendIndex then return end
+            local playerFaction = UnitFactionGroup("player")
+            if not playerFaction then return end
+            local firstMatch
+            if C_BattleNet and C_BattleNet.GetFriendGameAccountInfo and C_BattleNet.GetFriendNumGameAccounts then
+                for i = 1, C_BattleNet.GetFriendNumGameAccounts(friendIndex) do
+                    local game = C_BattleNet.GetFriendGameAccountInfo(friendIndex, i)
+                    if game and game.isOnline and game.gameAccountID and game.characterName
+                        and game.clientProgram == BNET_CLIENT_WOW and game.factionName == playerFaction
+                        and game.wowProjectID == WOW_PROJECT_ID and game.isInCurrentRegion ~= false then
+                        if game.hasFocus then return game.gameAccountID end
+                        firstMatch = firstMatch or game.gameAccountID
+                    end
+                end
+            elseif BNGetNumFriendGameAccounts and BNGetFriendGameAccountInfo then
+                for i = 1, BNGetNumFriendGameAccounts(friendIndex) do
+                    local focus, character, client, _, _, faction, _, _, _, _, _, _, _, _, _, gameID,
+                        _, _, _, _, project = BNGetFriendGameAccountInfo(friendIndex, i)
+                    if gameID and character and client == BNET_CLIENT_WOW and faction == playerFaction
+                        and (not project or project == WOW_PROJECT_ID) then
+                        if focus then return gameID end
+                        firstMatch = firstMatch or gameID
+                    end
+                end
+            end
+            return firstMatch
+        end
+
         TJ.RegisterEvent("CHAT_MSG_BN_WHISPER", function(self, event, msg, sender, ...)
             local bnSenderID = select(11, ...) -- 密语事件的第 13 个参数
-            if TJ.IsSecret(msg) or TJ.IsSecret(sender) or TJ.IsSecret(bnSenderID) then
-                return
-            end
-            local keyword = TuanJian.options.autoInviteKeyword
-            if TuanJian.options.autoInviteByWhisper ~= 1 or not keyword or keyword == ""
-                or msg ~= keyword or not TJ.IsLeader() then
+            if TJ.IsSecret(sender) or TJ.IsSecret(bnSenderID) or not ShouldInviteByWhisper(msg) then
                 return
             end
 
             if not bnSenderID then return end
 
-            local gameAccountID
-            if C_BattleNet and C_BattleNet.GetAccountInfoByID then
-                local account = C_BattleNet.GetAccountInfoByID(bnSenderID)
-                local game = account and account.gameAccountInfo
-                if game and game.clientProgram == BNET_CLIENT_WOW and CanCooperateWithGameAccount(account) then
-                    gameAccountID = game.gameAccountID
-                end
-            elseif BNGetFriendInfoByID then
-                local id = select(6, BNGetFriendInfoByID(bnSenderID))
-                if id and CanCooperateWithGameAccount(id) then
-                    gameAccountID = id
-                end
-            end
-
+            local gameAccountID = FindWhisperGameAccount(bnSenderID)
             local invite = C_BattleNet and C_BattleNet.InviteFriend or BNInviteFriend
             if gameAccountID and invite then
                 if not IsInRaid(1) and GetNumGroupMembers() == 5 then
-                    ConvertToRaid()
+                    local convert = C_PartyInfo and C_PartyInfo.ConvertToRaid or ConvertToRaid
+                    convert()
                 end
                 invite(gameAccountID)
             end

@@ -1,5 +1,7 @@
 local AddonName, ns = ...
 
+local GetItemInfo = GetItemInfo or (C_Item and C_Item.GetItemInfo)
+
 local LibBG = ns.LibBG
 local L = ns.L
 local RGB = ns.RGB
@@ -1644,13 +1646,20 @@ function TJ.MainFrameIsInRight()
     end
 end
 
+function TJ.GetOpenAuctionFrame()
+    if AuctionHouseFrame and AuctionHouseFrame:IsShown() then return AuctionHouseFrame end
+    if AuctionFrame and AuctionFrame:IsShown() then return AuctionFrame end
+end
+
 function TJ.InsertLink(text)
-    if not GetCurrentKeyBoardFocus() then
+    local insertLink = ChatFrameUtil and ChatFrameUtil.InsertLink or ChatEdit_InsertLink
+    if C_ChatInfo and C_ChatInfo.InChatMessagingLockdown and C_ChatInfo.InChatMessagingLockdown() then return end
+    if not GetCurrentKeyBoardFocus() and not TJ.GetOpenAuctionFrame() then
         local edit = ChatEdit_ChooseBoxForSend()
         edit:SetText("")
         ChatEdit_ActivateChat(edit)
     end
-    ChatEdit_InsertLink(text)
+    insertLink(text)
 end
 
 function TJ.OnEnterDelay(self, func, delay)

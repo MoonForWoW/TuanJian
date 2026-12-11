@@ -1,5 +1,8 @@
 local AddonName, ns      = ...
 
+local GetItemInfo = GetItemInfo or (C_Item and C_Item.GetItemInfo)
+local GetItemInfoInstant = GetItemInfoInstant or (C_Item and C_Item.GetItemInfoInstant)
+
 local LibBG              = ns.LibBG
 local L                  = ns.L
 local AddTexture         = ns.AddTexture

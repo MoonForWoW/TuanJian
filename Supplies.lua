@@ -1,4 +1,8 @@
 local addonName, ns = ...
+
+local GetItemCount = GetItemCount or (C_Item and C_Item.GetItemCount)
+local GetItemInfo = GetItemInfo or (C_Item and C_Item.GetItemInfo)
+local GetItemInfoInstant = GetItemInfoInstant or (C_Item and C_Item.GetItemInfoInstant)
 if not TJ.IsForever then return end
 
 local L = ns.L
@@ -307,6 +311,7 @@ local lists = {
         meleeStatElixirs,
         attackPower,
         agilityFood,
+        meleeWeaponStones,
         physicalBurst,
     },
     druidBear = {
@@ -317,6 +322,7 @@ local lists = {
         meleeStatElixirs,
         attackPower,
         staminaFood,
+        meleeWeaponStones,
         { "药水", false, 13455 },
     },
     druidRestoration = healerSpec(L["恢复"], 3),
@@ -416,10 +422,7 @@ local function formatAuctionPrice(copper)
     return goldText .. " " .. silver .. silverIcon
 end
 
-local function openAuctionFrame()
-    if AuctionHouseFrame and AuctionHouseFrame:IsShown() then return AuctionHouseFrame end
-    if AuctionFrame and AuctionFrame:IsShown() then return AuctionFrame end
-end
+local openAuctionFrame = TJ.GetOpenAuctionFrame
 
 local pendingAuctionItem
 local function openItemListings(frame, id)
@@ -530,7 +533,7 @@ function TJ.CreateSuppliesPage()
     local filter = TJ.CreateButton(page)
     filter:SetSize(78, 22)
     filter:SetText(L["过滤器"])
-    filter:SetPoint("BOTTOMRIGHT", columns, "TOPRIGHT", 0, 11)
+    filter:SetPoint("BOTTOMRIGHT", columns, "TOPRIGHT", 26, 11)
     menu:UIDropDownMenu_SetAnchor(filter, 0, 0, "TOP", filter, "BOTTOM")
     filter:SetScript("OnClick", function(self)
         TJ.PlaySound(1)
@@ -585,9 +588,86 @@ function TJ.CreateSuppliesPage()
     end)
     local emptyText = label(content, rowFontSize, "TOP", 0, -12)
     emptyText:SetText(L["请在过滤器中勾选要显示的物品。"])
+    local visibleRows = {}
+    local shoppingItemIDs = {}
+    local shopping = TJ.CreateButton(page)
+    shopping:SetSize(78, 22)
+    shopping:SetText(L["购物清单"])
+    shopping:SetPoint("RIGHT", filter, "LEFT", -4, 0)
+    do
+        local function listName(prefix)
+            local spec = lists[character.spec]
+            return (prefix or L["消耗品"]) .. " - " .. classes[spec.class].name .. " - " .. spec.name
+        end
+        shopping:SetScript("OnEnter", function(self)
+            GameTooltip:SetOwner(self, TJ.ButtonIsInRight(self) and "ANCHOR_LEFT" or "ANCHOR_RIGHT")
+            GameTooltip:SetText(L["购物清单"])
+            GameTooltip:AddLine(listName(), 1, .82, 0)
+            GameTooltip:AddLine(L["将当前专精的物品添加到Auctionator插件的购物清单。"], 1, 1, 1, true)
+            GameTooltip:Show()
+        end)
+        shopping:SetScript("OnLeave", function() GameTooltip:Hide() end)
+        local function appendShoppingItems(manager, name, oldName, ids, names)
+            if not manager:GetIndexForName(name) then
+                if manager:GetIndexForName(oldName) then
+                    manager:GetByName(oldName):Rename(name)
+                else
+                    manager:Create(name)
+                end
+            end
+            local list = manager:GetByName(name)
+            local terms, seen = {}, {}
+            for _, id in ipairs(ids) do
+                local term = '"' .. names[id] .. '"'
+                if not seen[term] and not list:GetIndexForItem(term) then
+                    seen[term] = true
+                    table.insert(terms, term)
+                end
+            end
+            if #terms > 0 then list:AppendItems(terms) end
+            ns.SendSystemMessage(L["购物清单「%s」新增 %d 项。"]:format(name, #terms))
+        end
+        shopping:SetScript("OnClick", function()
+            TJ.PlaySound(1)
+            local manager = Auctionator and Auctionator.Shopping and Auctionator.Shopping.ListManager
+            if not manager then ns.SendSystemMessage(L["请先启用Auctionator插件。"]) return end
+            if #shoppingItemIDs == 0 then ns.SendSystemMessage(L["当前没有可添加的物品。"]) return end
+            local name, oldName = listName(), listName(L["团减助手"])
+            local ids = CopyTable(shoppingItemIDs)
+            local names, missing = {}, {}
+            for _, id in ipairs(ids) do
+                names[id] = GetItemInfo(id)
+                if not names[id] then missing[id] = true end
+            end
+            if not next(missing) then
+                appendShoppingItems(manager, name, oldName, ids, names)
+                return
+            end
+
+            shopping:Disable()
+            shopping:RegisterEvent("ITEM_DATA_LOAD_RESULT")
+            shopping:SetScript("OnEvent", function(self, _, id, success)
+                if not missing[id] then return end
+                missing[id] = nil
+                names[id] = success and GetItemInfo(id)
+                if names[id] and next(missing) then return end
+                self:UnregisterEvent("ITEM_DATA_LOAD_RESULT")
+                self:SetScript("OnEvent", nil)
+                self:Enable()
+                if names[id] then
+                    appendShoppingItems(manager, name, oldName, ids, names)
+                else
+                    ns.SendSystemMessage(L["物品名称加载失败，请重新添加购物清单。"])
+                end
+            end)
+            for id in pairs(missing) do
+                C_Item.RequestLoadItemDataByID(id)
+            end
+        end)
+    end
     local toggleAll = TJ.CreateButton(page)
     toggleAll:SetSize(78, 22)
-    toggleAll:SetPoint("RIGHT", filter, "LEFT", -10, 0)
+    toggleAll:SetPoint("RIGHT", shopping, "LEFT", -4, 0)
     toggleAll:SetScript("OnClick", function()
         TJ.PlaySound(1)
         for _, name in ipairs(categoryNames) do
@@ -639,6 +719,11 @@ function TJ.CreateSuppliesPage()
                     row.price:SetJustifyH("RIGHT")
                     row:RegisterForClicks("LeftButtonUp", "RightButtonUp")
                     row:SetScript("OnClick", function(self, button)
+                        if button == "LeftButton" and IsShiftKeyDown() then
+                            local _, link = GetItemInfo(self.id)
+                            TJ.InsertLink(link or ("|Hitem:%d|h[%s]|h"):format(self.id, items[self.id][1]))
+                            return
+                        end
                         if button == "RightButton" and IsAltKeyDown() then
                             hiddenItems[group[1]][self.id] = true
                             TJ.PlaySound(1)
@@ -658,6 +743,13 @@ function TJ.CreateSuppliesPage()
     end
 
     local pending = {}
+    local function refreshPrices()
+        local api = Auctionator and Auctionator.API and Auctionator.API.v1
+        for _, row in ipairs(visibleRows) do
+            local price = api and api.GetAuctionPriceByItemID and api.GetAuctionPriceByItemID(addonName, row.id)
+            row.price:SetText(price and formatAuctionPrice(price) or (Auctionator and L["暂无价格"] or L["-"]))
+        end
+    end
     local function hideGroup(view)
         view.header:Hide()
         for _, rows in ipairs(view.options) do
@@ -678,7 +770,8 @@ function TJ.CreateSuppliesPage()
             y = y + height
         end
         wipe(pending)
-        local api = Auctionator and Auctionator.API and Auctionator.API.v1
+        wipe(visibleRows)
+        wipe(shoppingItemIDs)
         local function showGroup(view, group)
             local folded = db.collapsed[group[1]]
             local header = view.header
@@ -701,6 +794,7 @@ function TJ.CreateSuppliesPage()
                     local selected = not hideSet and not hidden[id]
                     local count
                     if selected then
+                        table.insert(shoppingItemIDs, id)
                         visible = true
                         if not header:IsShown() then place(header, 22) end
                         count = GetItemCount(id, false)
@@ -719,12 +813,7 @@ function TJ.CreateSuppliesPage()
                         row.count:SetText(count)
                         local brightness = count == 0 and .55 or 1
                         row.count:SetTextColor(brightness, brightness, brightness)
-                        local price = api and api.GetAuctionPriceByItemID and api.GetAuctionPriceByItemID(addonName, id)
-                        if price then
-                            row.price:SetText(formatAuctionPrice(price))
-                        else
-                            row.price:SetText(Auctionator and L["暂无价格"] or L["-"])
-                        end
+                        table.insert(visibleRows, row)
                     end
                 end
                 if visible and complete then ready = true end
@@ -739,6 +828,7 @@ function TJ.CreateSuppliesPage()
             local group = lists[spec][index]
             showGroup(view, group)
         end
+        refreshPrices()
         toggleAll.collapse = anyExpanded
         local enabled = y > 0
         if toggleAll:IsEnabled() ~= enabled then
@@ -788,7 +878,7 @@ function TJ.CreateSuppliesPage()
         local button = CreateFrame("Button", nil, page)
         buttons[key] = button
         button:SetSize(30, 30)
-        button:SetPoint("LEFT", classDropdown, "RIGHT", 20 + (i - 1) * 36, 0)
+        button:SetPoint("LEFT", classDropdown, "RIGHT", 8 + (i - 1) * 32, 0)
         button.icon = button:CreateTexture(nil, "ARTWORK")
         button.icon:SetPoint("TOPLEFT", 2, -2)
         button.icon:SetPoint("BOTTOMRIGHT", -2, 2)
@@ -900,6 +990,15 @@ function TJ.CreateSuppliesPage()
         end)
     end
 
+    local priceTicker
+    local function setPricePolling(active)
+        if active then
+            if not priceTicker then priceTicker = C_Timer.NewTicker(1, refreshPrices) end
+        elseif priceTicker then
+            priceTicker:Cancel()
+            priceTicker = nil
+        end
+    end
     local queued = false
     page:SetScript("OnEvent", function(_, event, arg, success)
         if event == "ITEM_KEY_ITEM_INFO_RECEIVED" then
@@ -910,12 +1009,15 @@ function TJ.CreateSuppliesPage()
         end
         if event == "AUCTION_HOUSE_CLOSED" then pendingAuctionItem = nil end
         if event == "AUCTION_HOUSE_SHOW" or event == "AUCTION_HOUSE_CLOSED" then
+            setPricePolling(event == "AUCTION_HOUSE_SHOW")
+            refreshPrices()
             C_Timer.After(0, function()
                 local row = GameTooltip:GetOwner()
                 if GameTooltip:IsShown() and row and row:GetScript("OnEnter") == tooltip then
                     tooltip(row)
                 end
             end)
+            return
         end
         if event == "GET_ITEM_INFO_RECEIVED" and not (pending[arg] and success) then return end
         if event == "ADDON_LOADED" and arg ~= "Auctionator" then return end
@@ -935,8 +1037,10 @@ function TJ.CreateSuppliesPage()
         page:RegisterEvent("ITEM_KEY_ITEM_INFO_RECEIVED")
         page:RegisterEvent("AUCTION_HOUSE_CLOSED")
         refresh()
+        setPricePolling(openAuctionFrame())
     end)
     page:HookScript("OnHide", function()
+        setPricePolling(false)
         pendingAuctionItem = nil
         page:UnregisterAllEvents()
     end)

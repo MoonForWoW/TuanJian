@@ -6,22 +6,6 @@ local pt = print
 
 local GetAddOnMetadata = GetAddOnMetadata or C_AddOns.GetAddOnMetadata
 
-if not GetItemInfo then
-    GetItemInfo = C_Item.GetItemInfo
-end
-if not GetItemInfoInstant then
-    GetItemInfoInstant = C_Item.GetItemInfoInstant
-end
-if not GetItemQualityColor then
-    GetItemQualityColor = C_Item.GetItemQualityColor
-end
-if not GetItemCount then
-    GetItemCount = C_Item.GetItemCount
-end
-if not GetItemSetInfo then
-    GetItemSetInfo = C_Item.GetItemSetInfo
-end
-
 local LibBG = ns.Menu -- 调用库菜单UI
 ns.LibBG = LibBG
 
@@ -555,19 +539,19 @@ TJ.Init(function()
 
             AddDB("OLforever", { 1084, }, L["奥妮克希亚"], width, height, true)
 
-            AddDB("HSforever", { 0, }, L["班达拉尔"], width, height, true)
-            AddDB("HSforever", { 0, }, L["腐朽古树"], width, height, true)
+            AddDB("HSforever", { 3337, }, L["班达拉尔"], width, height, true)
+            AddDB("HSforever", { 3344, }, L["腐朽古树"], width, height, true)
             AddDB("HSforever", { 3339, }, L["迷时军团"], width, height, true)
             AddDB("HSforever", { 3340, }, L["希尔维斯翠丝"], width, height, true)
-            AddDB("HSforever", { 0, }, L["老暮暗潜伏者"], width, height, true)
+            AddDB("HSforever", { 3338, }, L["老暮暗潜伏者"], width, height, true)
             AddDB("HSforever", { 3345, }, L["加拉里斯"], width, height, true)
-            AddDB("HSforever", { 0, }, L["卡斯里斯"], width, height, true)
-            AddDB("HSforever", { 0, }, L["阿娜拉·寒风"], width, height, true)
+            AddDB("HSforever", { 3346, }, L["卡斯里斯"], width, height, true)
+            AddDB("HSforever", { 3341, }, L["阿娜拉·寒风"], width, height, true)
             AddDB("HSforever", { 3342, }, L["长者敏德雷尔"], width, height, true)
-            AddDB("HSforever", { 0, }, L["追踪者静风"], width, height, true)
+            AddDB("HSforever", { 3343, }, L["追踪者静风"], width, height, true)
             AddDB("HSforever", { 3347, }, L["荆棘议会"], width, height, true)
             AddDB("HSforever", { 3348, }, L["缚梦者尼苏斯"], width, height, true)
-            AddDB("HSforever", { 0, }, L["荒野之王"], width, height, true)
+            AddDB("HSforever", { 3349, }, L["荒野之王"], width, height, true)
 
             AddDB("BDforever", { 3491, }, L["寒嚎"], width, height, true)
             AddDB("BDforever", { 3486, }, L["长者纠爪"], width, height, true)

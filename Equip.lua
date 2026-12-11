@@ -1,5 +1,7 @@
 local AddonName, ns = ...
 
+local GetItemInfoInstant = GetItemInfoInstant or (C_Item and C_Item.GetItemInfoInstant)
+
 local LibBG = ns.LibBG
 local L = ns.L
 
@@ -29,7 +31,6 @@ TJ.Init(function()
     local assignmentMenu = nil
     local clickingMenuButton
     local memberMenuOwners = {}
-    local traceMenuClick
 
     local bg1 = { .5, .5, .5, .7 }
     local bg2 = { 1, 1, 0, .5 }
@@ -127,16 +128,11 @@ TJ.Init(function()
                 button:SetMouseClickEnabled(true)
                 button:SetPassThroughButtons("LeftButton", "MiddleButton", "Button4", "Button5")
                 -- 部分客户端的原生菜单不传 ownerFrame，只在本次安全点击内记录来源。
-                button:HookScript("OnMouseDown", function(_, key)
-                    if traceMenuClick and key == "RightButton" then traceMenuClick.down = "menu" end
-                end)
                 button:HookScript("PreClick", function(self)
                     clickingMenuButton = self
-                    if traceMenuClick then traceMenuClick.preClick = true end
                 end)
                 button:HookScript("PostClick", function()
                     clickingMenuButton = nil
-                    if traceMenuClick then traceMenuClick.postClick = true end
                     HideEquipFrame()
                 end)
                 memberMenuOwners[button] = cell
@@ -458,7 +454,6 @@ TJ.Init(function()
         end
 
         function btMixin:OnMouseDown(button)
-            if traceMenuClick and button == "RightButton" then traceMenuClick.down = "cell" end
             if button == "LeftButton" and self.unit then
                 -- 精确记录单击点相对按钮中心的偏移（在 OnDragStart 之前触发）
                 local cx, cy = GetCursorPosition()
@@ -737,50 +732,6 @@ TJ.Init(function()
         if MOVING_EQUIP_BUTTON then ClearMemberDrag() end
     end)
 
-    -- 在实际右键按下时取样，松开后一帧汇总本次点击，避免把悬停当成点击。
-    local menuTraceEvents
-    function TJ.TraceMemberMenu()
-        if not menuTraceEvents then
-            menuTraceEvents = CreateFrame("Frame")
-            menuTraceEvents:SetScript("OnEvent", function(self, event, key)
-                if key ~= "RightButton" then return end
-                local trace = traceMenuClick
-                if not trace then return end
-                if event == "GLOBAL_MOUSE_DOWN" then
-                    for button, cell in pairs(memberMenuOwners) do
-                        if cell:IsVisible() and MouseIsOver(cell) then
-                            local foci = GetMouseFoci()
-                            trace.unit = cell.unit or "empty"
-                            trace.bound = button:GetAttribute("unit") or "none"
-                            trace.focus = foci[1] == button and "menu" or foci[1] == cell and "cell" or "other"
-                            trace.menuFocus = false
-                            for _, focus in ipairs(foci) do
-                                if focus == button then trace.menuFocus = true end
-                            end
-                            trace.clickEnabled = button:IsMouseClickEnabled()
-                            trace.visible = button:IsVisible()
-                            break
-                        end
-                    end
-                elseif trace.unit then
-                    C_Timer.After(0, function()
-                        if traceMenuClick ~= trace then return end
-                        print("!TJ right", trace.unit, trace.bound, "focus", trace.focus,
-                            "menuFocus", trace.menuFocus, "clickEnabled", trace.clickEnabled,
-                            "visible", trace.visible, "down", trace.down or "none",
-                            "pre/post", not not trace.preClick, not not trace.postClick, "menu", trace.menu or "none")
-                        traceMenuClick = nil
-                        self:UnregisterAllEvents()
-                    end)
-                end
-            end)
-        end
-        traceMenuClick = {}
-        menuTraceEvents:RegisterEvent("GLOBAL_MOUSE_DOWN")
-        menuTraceEvents:RegisterEvent("GLOBAL_MOUSE_UP")
-        print("!TJ 请右键点击一个成员格。")
-    end
-
     -- 右键菜单
     do
         local menus = {
@@ -797,7 +748,6 @@ TJ.Init(function()
                 local menuButton = contextData and contextData.ownerFrame or clickingMenuButton or owner
                 local cell = memberMenuOwners[menuButton]
                 if not (cell and unit and unit == cell.unit) then return end
-                if traceMenuClick then traceMenuClick.menu = menu end
                 CreateAssignmentMenuButtons(description, unit)
             end)
         end

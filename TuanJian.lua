@@ -1,5 +1,7 @@
 local AddonName, ns = ...
 
+local GetItemInfo = GetItemInfo or (C_Item and C_Item.GetItemInfo)
+
 local LibBG = ns.LibBG
 local L = ns.L
 local AddTexture = ns.AddTexture
@@ -11,6 +13,7 @@ local Round = ns.Round
 local pt = print
 local After = C_Timer.After
 local BG = TJ
+local pendingCombatRoles = {}
 
 local GetAddOnMetadata = GetAddOnMetadata or C_AddOns.GetAddOnMetadata
 local IsAddOnLoaded = IsAddOnLoaded or C_AddOns.IsAddOnLoaded
@@ -1656,25 +1659,23 @@ TJ.Init(function()
             GetMemberItemInfo(TJ.GN("player"), "player", UnitGUID("player"), { TJ.UpdateEquipFrame })
         end
 
-        local cd = {}
-        local function UpdateTargetCombatRole(name)
+        local function UpdateTargetCombatRole(unit, guid, name, talent)
             if not (TuanJian.options.autoSetRaidCombatRole == 1 and TJ.ImLeader) then return end
             if InCombatLockdown() then return end
-            if cd[name] then return end
-            local role = UnitGroupRolesAssigned(name)
-            local talent = TuanJian.talentInfo[name]
-            local class = select(2, UnitClass(name))
-            if talent and class then
-                local yesRole = TJ.talentToCombatRole[class] and TJ.talentToCombatRole[class][talent].role
-                if yesRole and yesRole ~= role then
-                    cd[name] = true
-                    After(2, function()
-                        cd[name] = nil
-                    end)
-                    ns.SendSystemMessage(format(L["已把%s的战斗职责修改为正确的职责。"], SetClassCFF(name)))
-                    UnitSetRole(name, yesRole)
-                end
+            local roles = TJ.talentToCombatRole[select(2, UnitClass(unit))]
+            local spec = roles and roles[talent]
+            if not spec then return end
+            local currentRole = UnitGroupRolesAssigned(unit)
+            if TJ.IsSecret(currentRole) or not currentRole then return end
+            if currentRole == spec.role then
+                pendingCombatRoles[guid] = nil
+                return
             end
+            local pending = pendingCombatRoles[guid]
+            if pending and pending.from == currentRole and pending.to == spec.role then return end
+            pendingCombatRoles[guid] = { from = currentRole, to = spec.role }
+            UnitSetRole(unit, spec.role)
+            ns.SendSystemMessage(format(L["已把%s的战斗职责修改为正确的职责。"], SetClassCFF(name)))
         end
         local function CheckOtherTalent(name, ii, inspect, talentGroup)
             if select(2, UnitClass(name)) == "DEATHKNIGHT" and ii == 1 then -- DPS血DK
@@ -1864,7 +1865,7 @@ TJ.Init(function()
             GetMemberItemInfo(name, unit, guid, { TJ.UpdateEquipFrame, TJ.UpdateRaidMemberFrame })
             if not specIndex then return end
             UpdateEditTalent(name, specIndex)
-            UpdateTargetCombatRole(name)
+            UpdateTargetCombatRole(unit, guid, name, specIndex)
             if TJ.talentButton.isOnEnter then
                 TJ.talentButton:ShowRaidMember()
             end
@@ -2080,6 +2081,11 @@ do
                 if TJ.ClearGJ then
                     TJ.ClearGJ()
                 end
+            end
+        end
+        for guid in pairs(pendingCombatRoles) do
+            if not TJ.ImLeader or not TJ.raidRosterGUID[guid] then
+                pendingCombatRoles[guid] = nil
             end
         end
         updateFrame.t = 0

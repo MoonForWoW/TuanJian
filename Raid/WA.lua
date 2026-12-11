@@ -125,14 +125,14 @@ function aura_env.GetLinksAndIcons(spellIDs)
             end
         elseif str:find("i") then
             local itemID = tonumber(str:match("i(%d+)"))
-            local icon = select(5, GetItemInfoInstant(itemID))
+            local icon = select(5, (GetItemInfoInstant or C_Item.GetItemInfoInstant)(itemID))
             tinsert(icons, icon)
             if itemCached[itemID] then
                 tinsert(links, itemCached[itemID])
             else
                 local item = Item:CreateFromItemID(itemID)
                 item:ContinueOnItemLoad(function()
-                    local link = select(2, GetItemInfo(itemID))
+                    local link = select(2, (GetItemInfo or C_Item.GetItemInfo)(itemID))
                     itemCached[itemID] = link
                     tinsert(links, link)
                 end)
@@ -378,7 +378,7 @@ function aura_env.InsertLink(bossSpellID, player, sender, spellID, itemID)
         else
             local item = Item:CreateFromItemID(itemID)
             item:ContinueOnItemLoad(function()
-                local link = select(2, GetItemInfo(itemID))
+                local link = select(2, (GetItemInfo or C_Item.GetItemInfo)(itemID))
                 itemCached[itemID] = link
                 tinsert(tbl, link)
             end)

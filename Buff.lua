@@ -1,5 +1,8 @@
 local AddonName, ns = ...
 
+local GetItemInfo = GetItemInfo or (C_Item and C_Item.GetItemInfo)
+local GetItemInfoInstant = GetItemInfoInstant or (C_Item and C_Item.GetItemInfoInstant)
+
 if not (TJ.IsWLK or TJ.IsMOP or TJ.IsForever) then return end
 
 local Menu = ns.Menu
@@ -20,6 +23,7 @@ local IsAddOnLoaded = IsAddOnLoaded or C_AddOns.IsAddOnLoaded
 local logo = AddonName .. ': '
 local buffTbl
 local EXPIRE_TIME = 60 * 3
+local foreverFoodName
 
 local function IsSecret(value)
     return issecretvalue and issecretvalue(value)
@@ -64,6 +68,13 @@ local function ScanForeverAuras(unit)
             elseif expiration - now < EXPIRE_TIME then
                 state = "expiring"
             end
+            local name = aura.name
+            if IsSecret(name) then
+                result.unknownName = true
+            elseif name and name == foreverFoodName then
+                -- 同名食物光环统一按代表光环统计。
+                spellID = 19705
+            end
             local old = result.spells[spellID]
             if not old or old == "expiring" or state == "present" then result.spells[spellID] = state end
         end
@@ -74,7 +85,7 @@ end
 local function GetForeverBuffState(scan, info)
     if not scan then return "unknown" end
     local expiring, timeUnknown
-    local unknown = not scan.complete
+    local unknown = not scan.complete or (info.matchConsumableName and scan.unknownName)
     for spellID in pairs(info.id) do
         local state = scan.spells[spellID]
         if info.ignoreExpiration and state then return "present" end
@@ -972,7 +983,7 @@ TJ.Init(function()
                 [22782] = true,
                 [22783] = true
             },
-            displayIDs = { 168, 7302, 6117 }, -- 霜甲、冰甲、魔甲术
+            expectedText = L["护甲术"],
             ignoreExpiration = true,
         },
         HUNTER = {
@@ -991,7 +1002,7 @@ TJ.Init(function()
                 [20043] = true,
                 [20190] = true
             },
-            displayIDs = { 13165, 13163, 5118, 13159, 13161, 20043 },
+            expectedText = L["猎人守护"],
             ignoreExpiration = true,
         },
     }
@@ -1536,9 +1547,29 @@ TJ.Init(function()
     table.sort(monitorEntries, function(a, b)
         return (a.buffInfo.monitorOrder or a.buffIndex) < (b.buffInfo.monitorOrder or b.buffIndex)
     end)
-    if not TJ.IsForever then
-        tinsert(monitorEntries, { buffInfo = flaskInfo })
+    if TJ.IsForever then
+        local foodInfo = {
+            id = {}, monitorDisplayID = 19705, monitorKey = "food", shortName = L["食物"],
+            matchConsumableName = true, noBroadcast = true, noWhisper = true, whisperMissing = true,
+        }
+        for _, id in ipairs({ 19705, 19706, 19708, 19709, 19710, 19711, 24799, 18192, 18194, 22730,
+            25661, 18141, 18125, 22790, 22789, 25804, 18222, 24870, 25694, 25941 }) do
+            foodInfo.id[id] = true
+        end
+        tinsert(monitorEntries, { buffInfo = foodInfo })
+        flaskInfo = {
+            id = {
+                [17626] = true, [17627] = true, [17628] = true, [17629] = true,
+                [1293740] = true, -- 自然精准合剂
+                [1293741] = true, -- 自然侵攻合剂
+                [1293742] = true, -- 自然精确合剂
+                [1293743] = true, -- 自然迅捷合剂
+            },
+            monitorDisplayID = 17626, monitorKey = "flask", shortName = L["合剂"],
+            noBroadcast = true, noWhisper = true, whisperMissing = true,
+        }
     end
+    tinsert(monitorEntries, { buffInfo = flaskInfo })
     tinsert(monitorEntries, { buffInfo = personalBuffInfo })
     if TJ.IsWLK then
         tinsert(monitorEntries, { buffInfo = focusMagicInfo })
@@ -1862,20 +1893,10 @@ TJ.Init(function()
 
     local function GetPersonalBuffText(rule)
         if rule.expectedText then return rule.expectedText end
-        local function GetIconAndLink(spellID)
-            local o = C_Spell.GetSpellTexture(spellID)
-            local icon = AddTexture(o)
-            local link = C_Spell.GetSpellLink(spellID) or GetSpellInfo(spellID) or ""
-            return icon .. link
-        end
-        if rule.displayID then
-            return GetIconAndLink(rule.displayID)
-        end
-        local texts = {}
-        for _, spellID in ipairs(rule.displayIDs or {}) do
-            tinsert(texts, GetIconAndLink(spellID))
-        end
-        return table.concat(texts, "/")
+        local spellID = rule.displayID
+        local icon = AddTexture(C_Spell.GetSpellTexture(spellID))
+        local link = C_Spell.GetSpellLink(spellID) or GetSpellInfo(spellID) or ""
+        return icon .. link
     end
 
     RefreshForeverMonitor = function()
@@ -1889,6 +1910,7 @@ TJ.Init(function()
             return false
         end
         if monitorSaved.show ~= 1 or not IsInRaid(1) then return false end
+        foreverFoodName = C_Spell.GetSpellName(19705) or L["进食充分"]
         local members = {}
         local raidPoint = TJ.GetRaidPoint()
         for _, roster in ipairs(TJ.raidRosterInfo) do
