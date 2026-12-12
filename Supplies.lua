@@ -544,13 +544,25 @@ function TJ.CreateSuppliesPage()
         local options = {}
         for _, name in ipairs(categoryNames) do
             local ids, hidden = categoryItems[name], hiddenItems[name]
-            local function setAll(value)
-                for _, id in ipairs(ids) do hidden[id] = value end
+            local function allSelected()
+                for _, id in ipairs(ids) do
+                    if hidden[id] then return false end
+                end
+                return true
+            end
+            local function toggleCategory()
+                local hideAll = allSelected() or nil
+                for _, id in ipairs(ids) do hidden[id] = hideAll end
                 refresh()
             end
             local submenu = {
-                { text = L["勾选全部"], notCheckable = true, keepShownOnClick = true, func = function() setAll(nil) end },
-                { text = L["取消勾选全部"], notCheckable = true, keepShownOnClick = true, func = function() setAll(true) end },
+                {
+                    text = L["全选"],
+                    isNotRadio = true,
+                    keepShownOnClick = true,
+                    checked = allSelected,
+                    func = toggleCategory,
+                },
                 { separator = true },
             }
             for _, id in ipairs(ids) do
@@ -571,6 +583,8 @@ function TJ.CreateSuppliesPage()
                 text = categoryLabels[name],
                 notCheckable = true,
                 menuList = submenu,
+                keepShownOnClick = true,
+                func = toggleCategory,
                 textGray = function()
                     local hiddenCount = 0
                     for _, id in ipairs(ids) do

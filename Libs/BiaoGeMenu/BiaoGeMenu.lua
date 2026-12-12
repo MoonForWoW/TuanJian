@@ -296,13 +296,23 @@ local function NewRow(panel)
     end)
     row:SetScript("OnClick", function(self, mouseButton)
         local item = self.item
-        if not self:IsEnabled() or IsItemDisabled(item) or item.isTitle or item.separator or item.menuList then return end
+        if not self:IsEnabled() or IsItemDisabled(item) or item.isTitle or item.separator then return end
+        if item.menuList and not item.func then return end
         local currentOwner = owner
         local clickSound = item.func and not item.noClickSound
         -- Close before the callback so a callback can safely open another menu.
         if not item.keepShownOnClick then Menu:Close() end
         if item.func then item.func(self, item.arg1, item.arg2, mouseButton) end
         if item.keepShownOnClick and Menu:IsOpen(currentOwner) then
+            if item.menuList then
+                UpdateRowState(self)
+                local child = panels[panel.level + 1]
+                if child and child:IsShown() and select(2, child:GetPoint()) == self then
+                    for i = 1, child.numButtons do
+                        UpdateCheck(child.rows[i])
+                    end
+                end
+            end
             for i = 1, panel.numButtons do
                 UpdateCheck(panel.rows[i])
             end

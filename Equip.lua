@@ -133,6 +133,7 @@ TJ.Init(function()
                 end)
                 button:HookScript("PostClick", function()
                     clickingMenuButton = nil
+                    cell:SetScript("OnUpdate", nil)
                     HideEquipFrame()
                 end)
                 memberMenuOwners[button] = cell
@@ -391,7 +392,7 @@ TJ.Init(function()
             local name = self.name
             if name then
                 local talent = TuanJian.talentInfo[name]
-                if talent then
+                if TuanJian.options.showEquipSpecIcon == 1 and talent then
                     local class = self.class
                     self.talent:SetTexture(TJ.talentIcon[class] and TJ.talentIcon[class][talent])
                     self.talent:SetTexCoord(unpack(TJ.iconTexCoord))
@@ -416,23 +417,19 @@ TJ.Init(function()
             local name = self.name
             if name and _G.ZL and _G.ZL.GetEnchantInfo then
                 local esum, gsum = 0, 0
-                local isFull = true
                 for _, slot in pairs(slots) do
                     local v = TuanJian.itemInfo[name][slot]
                     if v and v.link then
-                        local hasChant, maxChant, hasGem, maxGem, equipLoc = _G.ZL.GetEnchantInfo(v.link)
+                        local hasChant, maxChant, hasGem, maxGem = _G.ZL.GetEnchantInfo(v.link)
                         if not hasChant and maxChant then
                             esum = esum + 1
-                            isFull = false
                         end
-                        local g = maxGem - #hasGem
-                        if g > 0 then
-                            isFull = false
-                            gsum = gsum + g
+                        if not TJ.IsForever then
+                            gsum = gsum + math.max(0, maxGem - #hasGem)
                         end
                     end
                 end
-                if not isFull then
+                if esum > 0 or gsum > 0 then
                     local eText = 0
                     local gText = 0
                     if esum ~= 0 then
@@ -441,7 +438,7 @@ TJ.Init(function()
                     if gsum ~= 0 then
                         gText = "|cffff0000-" .. gsum .. "|r"
                     end
-                    self.enchantText:SetText(L["%s/%s"]:format(eText, gText))
+                    self.enchantText:SetText(TJ.IsForever and eText or L["%s/%s"]:format(eText, gText))
                 end
             end
         end
@@ -449,6 +446,7 @@ TJ.Init(function()
         function btMixin:OnClick(button)
             if button == "LeftButton" and self.unit then
                 HideAssignmentMenu()
+                self:SetScript("OnUpdate", nil)
                 self:ShowEquipFrame(true)
             end
         end
@@ -614,10 +612,20 @@ TJ.Init(function()
             EnableMemberMenu()
         end
 
+        local delay =.1
         function btMixin:OnEnter(button)
             local f = _G.ZL and _G.ZL.equipFrame
             if not (f and f:IsVisible()) and TuanJian.options.onEnterShowEquip == 1 then
-                self:ShowEquipFrame()
+                self.t = 0
+                self:SetScript("OnUpdate", function(self, t)
+                    self.t = self.t + t
+                    if self.t >= delay then
+                        self:SetScript("OnUpdate", nil)
+                        if not MOVING_EQUIP_BUTTON then
+                            self:ShowEquipFrame()
+                        end
+                    end
+                end)
             end
             if self.unit and self ~= MOVING_EQUIP_BUTTON then
                 self.visual:SetBackdropColor(unpack(bg1))
@@ -627,6 +635,7 @@ TJ.Init(function()
         function btMixin:OnLeave(button)
             HideEquipFrame()
             GameTooltip:Hide()
+            self:SetScript("OnUpdate", nil)
             if self ~= MOVING_EQUIP_BUTTON then self.visual:SetBackdropColor(0, 0, 0, 0) end
         end
 
@@ -775,10 +784,10 @@ TJ.Init(function()
         end
 
         local bt = CreateFrame("CheckButton", nil, mainFrame, "ChatConfigCheckButtonTemplate")
-        bt:SetSize(30, 30)
+        bt:SetSize(22, 22)
         bt:SetPoint("TOPLEFT", TJ.MainFrame, 20, -405)
         bt.Text:SetFont(BIAOGE_TEXT_FONT, 15, "OUTLINE")
-        bt.Text:SetText(L['鼠标悬停在玩家框架时显示装备详情'])
+        bt.Text:SetText(L['鼠标悬停显示装备详情'])
         bt:SetHitRectInsets(0, -80, 0, 0)
         bt:SetChecked(TuanJian.options.onEnterShowEquip == 1)
         bt:SetScript("OnClick", function(self)
@@ -795,6 +804,18 @@ TJ.Init(function()
         end)
         bt:SetScript("OnLeave", GameTooltip_Hide)
 
+        local specButton = CreateFrame("CheckButton", nil, mainFrame, "ChatConfigCheckButtonTemplate")
+        specButton:SetSize(22, 22)
+        specButton:SetPoint("TOPLEFT", bt, "BOTTOMLEFT")
+        specButton.Text:SetFont(BIAOGE_TEXT_FONT, 15, "OUTLINE")
+        specButton.Text:SetText(L["显示专精图标"])
+        specButton:SetHitRectInsets(0, -80, 0, 0)
+        specButton:SetChecked(TuanJian.options.showEquipSpecIcon == 1)
+        specButton:SetScript("OnClick", function(self)
+            TJ.PlaySound(1)
+            TuanJian.options.showEquipSpecIcon = self:GetChecked() and 1 or 0
+            TJ.UpdateEquipFrame()
+        end)
 
         -- 战斗状态提示（红色文本，位于按钮上方）
         local combatTip = mainFrame:CreateFontString()

@@ -3,6 +3,7 @@ local AddonName, ns = ...
 if (GetLocale() ~= "zhTW") then return end
 
 local L = ns.L
+L["显示专精图标"] = "顯示專精圖示"
 L["禁用并重载"] = "停用並重載"
 L["进食充分"] = "進食充分"
 L["物品名称加载失败，请重新添加购物清单。"] = "物品名稱載入失敗，請重新加入購物清單。"

@@ -1535,7 +1535,7 @@ TJ.Init(function()
                             return
                         else
                             local unit = (party and "party" or "raid") .. i
-                            if UnitName(unit) and (not party or (UnitIsConnected(unit) and CanInspect(unit))) then
+                            if UnitName(unit) and UnitIsConnected(unit) and (not party or CanInspect(unit)) then
                                 if TJ.IsNewUI or CheckInteractDistance(unit, 1) then
                                     self.t = 0
                                     NotifyInspect(unit)
@@ -1661,7 +1661,7 @@ TJ.Init(function()
 
         local function UpdateTargetCombatRole(unit, guid, name, talent)
             if not (TuanJian.options.autoSetRaidCombatRole == 1 and TJ.ImLeader) then return end
-            if InCombatLockdown() then return end
+            if InCombatLockdown() or not UnitIsConnected(unit) then return end
             local roles = TJ.talentToCombatRole[select(2, UnitClass(unit))]
             local spec = roles and roles[talent]
             if not spec then return end
@@ -1885,7 +1885,7 @@ TJ.Init(function()
             updateFrame:SetScript("OnUpdate", function(self, t)
                 self.t = self.t + t
                 if self.t >= 2 then
-                    if not InspectFrameIsShow() then
+                    if not InspectFrameIsShow() and UnitIsConnected(targetName) then
                         NotifyInspect(targetName)
                     end
                     self:SetScript("OnUpdate", nil)

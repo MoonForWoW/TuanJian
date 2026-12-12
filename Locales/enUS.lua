@@ -3,6 +3,7 @@ local AddonName, ns = ...
 if (GetLocale() ~= "enUS") then return end
 
 local L = ns.L
+L["显示专精图标"] = "Show specialization icons"
 L["禁用并重载"] = "Disable and reload"
 L["进食充分"] = "Well Fed"
 L["物品名称加载失败，请重新添加购物清单。"] = "An item name could not be loaded. Please try adding the shopping list again."

@@ -1003,6 +1003,7 @@ TJ.Init(function()
     TuanJian.point.board = TuanJian.point.board or { "TOP", nil, "TOP", 0, -250 }
     TuanJian.options.boardTipsTime = TJ.IsTitan and 15 or 25
     TuanJian.options.onEnterShowEquip = TuanJian.options.onEnterShowEquip or 1
+    TuanJian.options.showEquipSpecIcon = TuanJian.options.showEquipSpecIcon or 1
 
     -- 战备页全局配置
     if TJ.IsForever then
