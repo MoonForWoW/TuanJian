@@ -15,6 +15,7 @@ local items = {
     [13513] = { L["多重抗性合剂"], L["全抗性+25"] },
     [21546] = { L["神圣能量药剂"], L["神圣法伤+40"] },
     [13455] = { L["强效石盾药水"], L["护甲+2000 (2分钟)"] },
+    [9036] = { L["抗魔药水"], L["全抗性+50 (3分钟)"] },
     [13442] = { L["强效怒气药水"], L["怒气+45，力量+60 (2分钟)"] },
     [250333] = { L["强效牧师药剂"], L["治疗+40"] },
     [249870] = { L["先知茶"], L["治疗+44"] },
@@ -81,7 +82,13 @@ local spell = { "法强药剂", false, { 13454, 250343, 6373 } }
 local recovery = { "回复道具", L["共享冷却"], 20520, 12662 }
 local healingElixir = { "法强药剂", false, 250333 }
 local healingFood = { "食物", L["互斥"], 249870, 250066, 250067, 250075 }
-local manaPotion = { "药水", false, 13444 }
+local function potions(...)
+    local group = { "药水", L["共享冷却"], ... }
+    table.insert(group, 9036)
+    return group
+end
+local manaPotion = potions(13444)
+local tankPotions = potions(13455)
 local manaOil = { "武器附魔", false, 20747 }
 local holyDamage = { "法强药剂", false, { 13454, 21546 } }
 local staminaFood = { "食物", L["互斥"], 21023, 250068 }
@@ -91,13 +98,13 @@ local attackPower = { "攻强药剂", L["互斥"], 12460, 12820, }
 local warriorFlasks = { "合剂", L["互斥"], 13510, 274273, 274274, 274275, 274276, }
 local tankFlasks = { "合剂", L["互斥"], 13510, 13513 }
 local meleeWeaponStones = { "武器附魔", L["互斥"], 287980, 12404, 12643 }
-local warriorBurst = { "药水", L["共享冷却"], 13442, 250943, 9224, 250955 }
+local warriorBurst = potions(13442, 250943, 9224, 250955)
 local casterFlask = { "合剂", false, 13512 }
 local casterFood = { "食物", L["互斥"], 13935, 13933 }
 local casterOil = { "武器附魔", false, 20750 }
-local casterPotions = { "药水", L["共享冷却"], 250937, 250954, 13444 }
-local physicalBurst = { "药水", L["共享冷却"], 250943, 9224, 250955 }
-local physicalManaPotions = { "药水", L["共享冷却"], 250943, 9224, 250955, 13444 }
+local casterPotions = potions(250937, 250954, 13444)
+local physicalBurst = potions(250943, 9224, 250955)
+local physicalManaPotions = potions(250943, 9224, 250955, 13444)
 local energyTea = { "回复道具", false, 7676 }
 local shadowElixirs = { "法强药剂", false, { 13454, 9264 } }
 local fireElixirs = { "法强药剂", false, { 13454, 6373 } }
@@ -149,12 +156,15 @@ local function rogueSpec(name, index)
     }
 end
 
+local hunterFlasks = { unpack(warriorFlasks) }
+table.insert(hunterFlasks, 4, 13511)
+
 local function rangedHunterSpec(name, index)
     return {
         name = name,
         talentIndex = index,
         role = "DAMAGER",
-        warriorFlasks,
+        hunterFlasks,
         { "属性药剂", false, 13452 },
         mana,
         agilityFood,
@@ -225,7 +235,7 @@ local lists = {
         mana,
         staminaFood,
         { "武器附魔", false, 20750 },
-        { "药水", false, 13455 },
+        tankPotions,
         recovery,
     },
     paladinRetribution = {
@@ -273,7 +283,7 @@ local lists = {
         attackPower,
         staminaFood,
         meleeWeaponStones,
-        { "药水", false, 13455 },
+        tankPotions,
     },
     hunterBeastMastery = rangedHunterSpec(L["野兽控制"], 1),
     hunterMarksmanship = rangedHunterSpec(L["射击"], 2),
@@ -281,7 +291,7 @@ local lists = {
         name = L["生存"],
         talentIndex = 3,
         role = "DAMAGER",
-        warriorFlasks,
+        hunterFlasks,
         meleeStatElixirs,
         attackPower,
         agilityFood,
@@ -323,7 +333,7 @@ local lists = {
         attackPower,
         staminaFood,
         meleeWeaponStones,
-        { "药水", false, 13455 },
+        tankPotions,
     },
     druidRestoration = healerSpec(L["恢复"], 3),
 }
