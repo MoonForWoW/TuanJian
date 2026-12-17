@@ -814,6 +814,9 @@ TJ.Init(function()
         monitorSaved.monitorPet = 1
     end
     monitorSaved.filters = monitorSaved.filters or {}
+    if TJ.IsForever then
+        monitorSaved.disabledPersonalClasses = monitorSaved.disabledPersonalClasses or {}
+    end
     local rows = {}
     local clickCD = {}
     local broadcastCD
@@ -983,6 +986,7 @@ TJ.Init(function()
                 [22782] = true,
                 [22783] = true
             },
+            displayID = 6117,
             expectedText = L["护甲术"],
             ignoreExpiration = true,
         },
@@ -999,9 +1003,11 @@ TJ.Init(function()
                 [5118] = true,
                 [13159] = true,
                 [13161] = true,
+                [1299447] = true, -- 野兽守护
                 [20043] = true,
                 [20190] = true
             },
+            displayID = 13165,
             expectedText = L["猎人守护"],
             ignoreExpiration = true,
         },
@@ -1187,9 +1193,30 @@ TJ.Init(function()
             }
         }
         if TJ.IsForever then
+            local classMenu = {}
+            local disabled = monitorSaved.disabledPersonalClasses
+            for _, class in ipairs({ "MAGE", "HUNTER", "PALADIN" }) do
+                tinsert(classMenu, {
+                    text = ns.GetClassName(class) or class,
+                    checked = function() return not disabled[class] end,
+                    isNotRadio = true,
+                    keepShownOnClick = true,
+                    func = function()
+                        disabled[class] = not disabled[class] or nil
+                        UpdateMonitor()
+                    end,
+                })
+            end
             for i = #menu, 1, -1 do
                 if menu[i].text == L["监控宠物"] or menu[i].text == L["重置爆发药水记录"] then
                     tremove(menu, i)
+                elseif menu[i].text == L["BUFF过滤"] then
+                    tinsert(menu, i + 1, {
+                        text = L["常驻过滤"],
+                        hasArrow = true,
+                        notCheckable = true,
+                        menuList = classMenu,
+                    })
                 end
             end
         end
@@ -1452,6 +1479,29 @@ TJ.Init(function()
         GameTooltip:AddLine("    " .. member.point .. TJ.GetIconFormName(member.name) .. (suffix or ""), r, g, b)
     end
 
+    local function GetConsumableSuffix(info, member)
+        if not info.showConsumables or not member.scan then return end
+        local names = {}
+        for spellID, label in pairs(info.id) do
+            local state = member.scan.spells[spellID]
+            if state then
+                local name = label
+                if label == true then
+                    local icon = C_Spell.GetSpellTexture(spellID)
+                    name = AddTexture(icon) .. (C_Spell.GetSpellName(spellID) or info.shortName)
+                end
+                if state == "expiring" then
+                    tinsert(names, "|cffff9900" .. name .. L["（即将到期）"] .. "|r")
+                else
+                    tinsert(names, "|cffffffff" .. name .. "|r")
+                end
+            end
+        end
+        if #names == 0 then return end
+        table.sort(names)
+        return L["："] .. table.concat(names, "")
+    end
+
     local function GetPlayerIcon(name)
         local text = TJ.GetIconFormName(name)
         if text == name then return "" end
@@ -1471,9 +1521,17 @@ TJ.Init(function()
             -- if foreverPaused then
             --     GameTooltip:AddLine(foreverStatus, 1, .82, 0, true)
             -- end
+            if self.buffInfo.showConsumables and #self.used > 0 then
+                GameTooltip:AddLine(L["已有："], .2, 1, .2)
+                for _, member in ipairs(self.used) do
+                    AddMonitorMemberLine(member, GetConsumableSuffix(self.buffInfo, member))
+                end
+            end
             if #self.unknown > 0 then
                 GameTooltip:AddLine(L["未知（离线、不可见或数据受限）："], .7, .7, .7, true)
-                for _, member in ipairs(self.unknown) do AddMonitorMemberLine(member) end
+                for _, member in ipairs(self.unknown) do
+                    AddMonitorMemberLine(member, GetConsumableSuffix(self.buffInfo, member))
+                end
             end
             if self.timeUnknown and self.timeUnknown > 0 then
                 GameTooltip:AddLine(L["部分BUFF剩余时间不可读，仅确认已存在。"], .7, .7, .7, true)
@@ -1503,12 +1561,11 @@ TJ.Init(function()
                 (self.buffInfo.ignoreExpiration and L["缺少："] or L["缺少（含不足%s分钟）："]:format(floor(EXPIRE_TIME / 60)))
             GameTooltip:AddLine(missingTitle, 1, .2, .2)
             for _, v in ipairs(self.missing) do
-                local text = '    ' .. v.point .. TJ.GetIconFormName(v.name)
+                local suffix = GetConsumableSuffix(self.buffInfo, v)
                 if v.expected and v.expected ~= "" then
-                    text = text .. L["："] .. v.expected
+                    suffix = L["："] .. v.expected
                 end
-                local r, g, b = GetMonitorMemberRGB(v)
-                GameTooltip:AddLine(text, r, g, b)
+                AddMonitorMemberLine(v, suffix)
             end
             show = true
         end
@@ -1553,10 +1610,11 @@ TJ.Init(function()
             matchConsumableName = true, noBroadcast = true, noWhisper = true, whisperMissing = true,
         }
         for _, id in ipairs({ 19705, 19706, 19708, 19709, 19710, 19711, 24799, 18192, 18194, 22730,
-            25661, 18141, 18125, 22790, 22789, 25804, 18222, 24870, 25694, 25941 }) do
+            25661, 18141, 18125, 18222, 24870, 25694, 25941 }) do
             foodInfo.id[id] = true
         end
         tinsert(monitorEntries, { buffInfo = foodInfo })
+        tinsert(monitorEntries, { buffInfo = personalBuffInfo })
         flaskInfo = {
             id = {
                 [17626] = true, [17627] = true, [17628] = true, [17629] = true,
@@ -1566,11 +1624,21 @@ TJ.Init(function()
                 [1293743] = true, -- 自然迅捷合剂
             },
             monitorDisplayID = 17626, monitorKey = "flask", shortName = L["合剂"],
+            showConsumables = true,
             noBroadcast = true, noWhisper = true, whisperMissing = true,
         }
     end
     tinsert(monitorEntries, { buffInfo = flaskInfo })
-    tinsert(monitorEntries, { buffInfo = personalBuffInfo })
+    if TJ.IsForever then
+        local elixirInfo = {
+            id = ns.ForeverElixirSpells, monitorDisplayID = 17538, monitorKey = "elixir", shortName = L["药剂"],
+            showConsumables = true,
+            noBroadcast = true, noWhisper = true, whisperMissing = true,
+        }
+        tinsert(monitorEntries, { buffInfo = elixirInfo })
+    else
+        tinsert(monitorEntries, { buffInfo = personalBuffInfo })
+    end
     if TJ.IsWLK then
         tinsert(monitorEntries, { buffInfo = focusMagicInfo })
     end
@@ -1863,6 +1931,7 @@ TJ.Init(function()
 
     local function GetPersonalBuffRule(rosterInfo)
         if not rosterInfo then return end
+        if TJ.IsForever and monitorSaved.disabledPersonalClasses[rosterInfo.class] then return end
         if rosterInfo.class == "PALADIN" then
             return TJ.Istank(rosterInfo) and paladinPersonalBuffRule or nil
         elseif not TJ.IsForever and rosterInfo.class == "DEATHKNIGHT" then
@@ -1892,11 +1961,10 @@ TJ.Init(function()
     end
 
     local function GetPersonalBuffText(rule)
-        if rule.expectedText then return rule.expectedText end
         local spellID = rule.displayID
-        local icon = AddTexture(C_Spell.GetSpellTexture(spellID))
-        local link = C_Spell.GetSpellLink(spellID) or GetSpellInfo(spellID) or ""
-        return icon .. link
+        local icon = C_Spell.GetSpellTexture(spellID)
+        local text = rule.expectedText or C_Spell.GetSpellLink(spellID) or C_Spell.GetSpellName(spellID) or ""
+        return AddTexture(icon) .. text
     end
 
     RefreshForeverMonitor = function()
@@ -1937,6 +2005,7 @@ TJ.Init(function()
         for _, row in ipairs(rows) do
             wipe(row.missing)
             wipe(row.unknown)
+            wipe(row.used)
             row.has, row.total, row.timeUnknown = 0, 0, 0
             row.isActive = true
             for _, member in ipairs(members) do
@@ -1949,9 +2018,12 @@ TJ.Init(function()
                     local state = GetForeverBuffState(member.scan, rule)
                     if state == "present" or state == "timeUnknown" then
                         row.has = row.has + 1
+                        if rule.showConsumables then tinsert(row.used, member) end
                         if state == "timeUnknown" then row.timeUnknown = row.timeUnknown + 1 end
                     elseif state == "unknown" then
                         tinsert(row.unknown, member)
+                    elseif rule.showConsumables then
+                        tinsert(row.missing, member)
                     else
                         tinsert(row.missing, {
                             name = member.name,

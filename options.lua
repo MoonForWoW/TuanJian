@@ -558,10 +558,11 @@ function TJ.InitOptions()
                     end
                     if yes and IsInInstance() then
                         LoggingCombat(true)
-                        ns.SendSystemMessage(COMBATLOGENABLED)
+                        ns.SendSystemMessage(L["战斗日志已自动开启。"])
+                        -- COMBATLOGENABLED COMBATLOGDISABLED
                     elseif LoggingCombat() then
                         LoggingCombat(false)
-                        ns.SendSystemMessage(COMBATLOGDISABLED)
+                        ns.SendSystemMessage(L["你已出本，战斗日志已停止。"])
                     end
                 end)
             end

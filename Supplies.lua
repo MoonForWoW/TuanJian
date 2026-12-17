@@ -38,7 +38,7 @@ local items = {
     [12820] = { L["冬泉火酒"], L["近战攻强+35"] },
     [246948] = { L["提纯火酒"], L["近战攻强+35"] },
     [250329] = { L["密集阵药剂"], L["生命+400，护甲+500"] },
-    [250335] = { L["强效坚韧药剂"], L["生命+400"] },
+    [9088] = { L["阿尔萨斯的礼物"], L["暗抗+10，概率触发易伤"] },
     [250341] = { L["强效魔血药剂"], L["每5秒回蓝20"] },
     [13454] = { L["强效奥法药剂"], L["法伤+35"] },
     [250343] = { L["自然能量药剂"], L["自然法伤+40"] },
@@ -51,6 +51,7 @@ local items = {
     [250070] = { L["熊肉普切塔"], L["力量+20"] },
     [21023] = { L["迪尔格的超美味奇美拉肉片"], L["耐力+25"] },
     [250068] = { L["美味海龟肉汤"], L["耐力+20"] },
+    [21151] = { L["黑标美味朗姆酒"], L["耐力+15"] },
     [250072] = { L["迅击肉排"], L["敏捷+20"] },
     [250069] = { L["黑椒侧腹肉"], L["敏捷+20"] },
     [13935] = { L["烤鲑鱼"], L["法伤+28"] },
@@ -66,6 +67,7 @@ local items = {
     [12404] = { L["致密磨刀石"], L["武器伤害+8"] },
     [12643] = { L["致密平衡石"], L["武器伤害+8"] },
     [20750] = { L["巫师之油"], L["法强+24"] },
+    [3824] = { L["暗影之油"], L["概率施放暗影箭"] },
     [17708] = { L["冰霜之力药剂"], L["冰霜法伤+15"] },
     [9264] = { L["暗影之力药剂"], L["暗影法伤+40"] },
     [7676] = { L["蓟叶茶"], L["回能100"] },
@@ -73,7 +75,7 @@ local items = {
 
 -- 每个选项是一件物品或一套物品；同套内必须全部携带。
 local roleGroups = {
-    TANK = { { "守护药剂", L["互斥"], 250329, 250335 } },
+    TANK = { { "守护药剂", false, 250329 } },
 }
 local mana = { "回蓝药剂", false, 250341 }
 local crit = { "属性药剂", L["互斥"], 250351, 13452, 250337, 250338, 250348 }
@@ -92,12 +94,14 @@ local tankPotions = potions(13455)
 local manaOil = { "武器附魔", false, 20747 }
 local holyDamage = { "法强药剂", false, { 13454, 21546 } }
 local staminaFood = { "食物", L["互斥"], 21023, 250068 }
+local specialItems = { "特殊物品", false, 9088, 21151 }
 local strengthFood = { "食物", L["互斥"], 20452, 250071, 250070 }
 local agilityFood = { "食物", L["互斥"], 250072, 250069 }
 local attackPower = { "攻强药剂", L["互斥"], 12460, 12820, }
 local warriorFlasks = { "合剂", L["互斥"], 13510, 274273, 274274, 274275, 274276, }
 local tankFlasks = { "合剂", L["互斥"], 13510, 13513 }
 local meleeWeaponStones = { "武器附魔", L["互斥"], 287980, 12404, 12643 }
+local hybridWeaponEnchants = { "武器附魔", L["互斥"], 287980, 12404, 12643, 20750, 3824 }
 local warriorBurst = potions(13442, 250943, 9224, 250955)
 local casterFlask = { "合剂", false, 13512 }
 local casterFood = { "食物", L["互斥"], 13935, 13933 }
@@ -105,6 +109,7 @@ local casterOil = { "武器附魔", false, 20750 }
 local casterPotions = potions(250937, 250954, 13444)
 local physicalBurst = potions(250943, 9224, 250955)
 local physicalManaPotions = potions(250943, 9224, 250955, 13444)
+local hybridPotions = potions(250943, 9224, 250955, 250954, 13444)
 local energyTea = { "回复道具", false, 7676 }
 local shadowElixirs = { "法强药剂", false, { 13454, 9264 } }
 local fireElixirs = { "法强药剂", false, { 13454, 6373 } }
@@ -183,8 +188,8 @@ local lists = {
         spell,
         mana,
         { "食物", L["互斥"], 20452, 250071, 250070, 250066, 250067, 250075 },
-        meleeWeaponStones,
-        physicalManaPotions,
+        hybridWeaponEnchants,
+        hybridPotions,
         recovery,
     },
     elemental = {
@@ -234,6 +239,7 @@ local lists = {
         holyDamage,
         mana,
         staminaFood,
+        specialItems,
         { "武器附魔", false, 20750 },
         tankPotions,
         recovery,
@@ -248,8 +254,8 @@ local lists = {
         holyDamage,
         mana,
         { "食物", L["互斥"], 20452, 250071, 250070, 13935, 13933 },
-        { "武器附魔", L["互斥"], 287980, 12404, 12643, 20750 },
-        physicalManaPotions,
+        hybridWeaponEnchants,
+        hybridPotions,
         recovery,
     },
     warriorArms = {
@@ -282,6 +288,7 @@ local lists = {
         meleeStatElixirs,
         attackPower,
         staminaFood,
+        specialItems,
         meleeWeaponStones,
         tankPotions,
     },
@@ -332,6 +339,7 @@ local lists = {
         meleeStatElixirs,
         attackPower,
         staminaFood,
+        specialItems,
         meleeWeaponStones,
         tankPotions,
     },
@@ -366,13 +374,14 @@ local categoryLabels = {
     ["回蓝药剂"] = L["回蓝药剂"],
     ["守护药剂"] = L["守护药剂"],
     ["食物"] = L["食物"],
+    ["特殊物品"] = L["特殊物品"],
     ["武器附魔"] = L["武器附魔"],
     ["药水"] = L["药水"],
     ["回复道具"] = L["回复道具"],
 }
 local categoryNames = {
     "合剂", "属性药剂", "攻强药剂", "法强药剂", "回蓝药剂", "守护药剂",
-    "食物", "武器附魔", "药水", "回复道具",
+    "食物", "特殊物品", "武器附魔", "药水", "回复道具",
 }
 -- 新分类尚未指定位置时，自动追加到过滤器末尾。
 local categoryItems = {}
@@ -488,6 +497,12 @@ function TJ.CreateSuppliesPage()
     page:Hide()
     local db = TuanJian.supplies
     local hiddenItems = db.hiddenItems
+    if not hiddenItems["特殊物品"] then
+        hiddenItems["特殊物品"] = {
+            [9088] = hiddenItems["特殊药剂"] and hiddenItems["特殊药剂"][9088],
+            [21151] = hiddenItems["特殊食物"] and hiddenItems["特殊食物"][21151],
+        }
+    end
     for name, ids in pairs(categoryItems) do
         hiddenItems[name] = hiddenItems[name] or {}
         if db.hiddenGroups and db.hiddenGroups[name] then

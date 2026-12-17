@@ -430,10 +430,10 @@ TJ.Init(function()
             local bt = TJ.Create_TabButton(TJ.ssMainFrameTabNum, L["灵魂石"], TJ.ssMainFrame)
             local bt = TJ.Create_TabButton(TJ.buffMainFrameTabNum, L["BUFF"], TJ.buffMainFrame)
         end
-        local bt = TJ.Create_TabButton(TJ.equipMainFrameTabNum, L["团队"], TJ.equipMainFrame)
         if TJ.IsForever then
             TJ.Create_TabButton(TJ.suppliesMainFrameTabNum, L["消耗品"], TJ.suppliesMainFrame)
         end
+        local bt = TJ.Create_TabButton(TJ.equipMainFrameTabNum, L["团队"], TJ.equipMainFrame)
         local bt = TJ.Create_TabButton(TJ.optionMainFrameTabNum, L["设置"], TJ.optionMainFrame)
         local bt = TJ.Create_TabButton(TJ.thanksMainFrameTabNum, L["感谢"], TJ.thanksMainFrame)
 

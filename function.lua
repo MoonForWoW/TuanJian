@@ -183,7 +183,7 @@ end
 
 local oldFuc = SendSystemMessage
 local function SendSystemMessage(msg)
-    oldFuc(TJ.STC_b1("<TuanJian>") .. " " .. msg)
+    oldFuc(TJ.STC_b1('<' .. AddonName .. '>') .. " " .. msg)
 end
 ns.SendSystemMessage = SendSystemMessage
 
@@ -462,7 +462,7 @@ function TJ.CreateMainFrame(name, titleText)
         edgeSize = 1,
     })
     f:SetBackdropBorderColor(r, g, b, TJ.borderAlpha)
-    f:SetPoint("CENTER",0,10)
+    f:SetPoint("CENTER", 0, 10)
     f:SetMovable(true)
     f:SetToplevel(true)
     f:SetScript("OnMouseUp", function(self)
