@@ -1664,7 +1664,11 @@ TJ.Init(function()
             if InCombatLockdown() or not UnitIsConnected(unit) then return end
             local roles = TJ.talentToCombatRole[select(2, UnitClass(unit))]
             local spec = roles and roles[talent]
-            if not spec then return end
+            -- 熊德和猫德共用野性天赋时无法确定职责，保留团员当前的选择。
+            if not spec or not spec.role then
+                pendingCombatRoles[guid] = nil
+                return
+            end
             local currentRole = UnitGroupRolesAssigned(unit)
             if TJ.IsSecret(currentRole) or not currentRole then return end
             if currentRole == spec.role then

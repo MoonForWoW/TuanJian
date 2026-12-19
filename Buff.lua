@@ -1485,11 +1485,11 @@ TJ.Init(function()
         for spellID, label in pairs(info.id) do
             local state = member.scan.spells[spellID]
             if state then
-                local name = label
                 if label == true then
-                    local icon = C_Spell.GetSpellTexture(spellID)
-                    name = AddTexture(icon) .. (C_Spell.GetSpellName(spellID) or info.shortName)
+                    label = C_Spell.GetSpellName(spellID) or info.shortName
                 end
+                local icon = C_Spell.GetSpellTexture(spellID)
+                local name = AddTexture(icon) .. label
                 if state == "expiring" then
                     tinsert(names, "|cffff9900" .. name .. L["（即将到期）"] .. "|r")
                 else
@@ -1521,7 +1521,7 @@ TJ.Init(function()
             -- if foreverPaused then
             --     GameTooltip:AddLine(foreverStatus, 1, .82, 0, true)
             -- end
-            if self.buffInfo.showConsumables and #self.used > 0 then
+            if (self.buffInfo.showConsumables or self.buffInfo.holdersOnly) and #self.used > 0 then
                 GameTooltip:AddLine(L["已有："], .2, 1, .2)
                 for _, member in ipairs(self.used) do
                     AddMonitorMemberLine(member, GetConsumableSuffix(self.buffInfo, member))
@@ -1617,11 +1617,14 @@ TJ.Init(function()
         tinsert(monitorEntries, { buffInfo = personalBuffInfo })
         flaskInfo = {
             id = {
-                [17626] = true, [17627] = true, [17628] = true, [17629] = true,
-                [1293740] = true, -- 自然精准合剂
-                [1293741] = true, -- 自然侵攻合剂
-                [1293742] = true, -- 自然精确合剂
-                [1293743] = true, -- 自然迅捷合剂
+                [17626] = L["泰坦合剂"],
+                [17627] = L["精炼智慧合剂"],
+                [17628] = L["超级能量合剂"],
+                [17629] = L["多重抗性合剂"],
+                [1293740] = L["自然精准合剂"],
+                [1293741] = L["自然侵攻合剂"],
+                [1293742] = L["自然精确合剂"],
+                [1293743] = L["自然迅捷合剂"],
             },
             monitorDisplayID = 17626, monitorKey = "flask", shortName = L["合剂"],
             showConsumables = true,
@@ -1636,6 +1639,11 @@ TJ.Init(function()
             noBroadcast = true, noWhisper = true, whisperMissing = true,
         }
         tinsert(monitorEntries, { buffInfo = elixirInfo })
+        tinsert(monitorEntries, { buffInfo = {
+            id = { [20707] = true, [20762] = true, [20763] = true, [20764] = true, [20765] = true },
+            monitorDisplayID = 20707, monitorKey = "soulstone", shortName = L["灵魂"],
+            holdersOnly = true, ignoreExpiration = true, noBroadcast = true, noWhisper = true,
+        } })
     else
         tinsert(monitorEntries, { buffInfo = personalBuffInfo })
     end
@@ -1829,6 +1837,10 @@ TJ.Init(function()
         if not filter then return true end
         if not rosterInfo then return false end
         if filter == "physical" then
+            if TJ.IsForever and rosterInfo.class == "HUNTER" then
+                local talent = rosterInfo.talent or TuanJian.talentInfo[rosterInfo.name]
+                return talent ~= 1 and talent ~= 2 -- 力量祝福排除兽王和射击
+            end
             return TJ.Istank(rosterInfo) or TJ.Isdps1(rosterInfo) or rosterInfo.class == "HUNTER"
         elseif filter == "wisdom" then
             if rosterInfo.class == "DEATHKNIGHT" or rosterInfo.class == "WARRIOR" or
@@ -2006,6 +2018,7 @@ TJ.Init(function()
             wipe(row.missing)
             wipe(row.unknown)
             wipe(row.used)
+            local holdersOnly = row.buffInfo.holdersOnly
             row.has, row.total, row.timeUnknown = 0, 0, 0
             row.isActive = true
             for _, member in ipairs(members) do
@@ -2018,13 +2031,13 @@ TJ.Init(function()
                     local state = GetForeverBuffState(member.scan, rule)
                     if state == "present" or state == "timeUnknown" then
                         row.has = row.has + 1
-                        if rule.showConsumables then tinsert(row.used, member) end
+                        if rule.showConsumables or holdersOnly then tinsert(row.used, member) end
                         if state == "timeUnknown" then row.timeUnknown = row.timeUnknown + 1 end
-                    elseif state == "unknown" then
+                    elseif state == "unknown" and not holdersOnly then
                         tinsert(row.unknown, member)
                     elseif rule.showConsumables then
                         tinsert(row.missing, member)
-                    else
+                    elseif not holdersOnly then
                         tinsert(row.missing, {
                             name = member.name,
                             class = member.class,
@@ -2034,10 +2047,10 @@ TJ.Init(function()
                     end
                 end
             end
-            row.count:SetText(row.has .. "/" .. row.total)
-            row.bar:SetMinMaxValues(0, max(1, row.total))
+            row.count:SetText(holdersOnly and tostring(row.has) or row.has .. "/" .. row.total)
+            row.bar:SetMinMaxValues(0, max(1, holdersOnly and row.has or row.total))
             row.bar:SetValue(row.has)
-            if row.total == 0 then
+            if row.total == 0 or (holdersOnly and row.has == 0) then
                 row.bar:SetStatusBarColor(.35, .35, .35, .6)
                 row.count:SetTextColor(.7, .7, .7)
             elseif #row.missing > 0 or #row.unknown > 0 then
