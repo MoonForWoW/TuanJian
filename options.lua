@@ -543,20 +543,22 @@ function TJ.InitOptions()
                 return "MRT"
             end
         end
+        local function ShouldLogCombat()
+            local inInstance, instanceType = IsInInstance()
+            if not inInstance then return false end
+            if TJ.IsTitan then return instanceType == "raid" end
+
+            local instanceID = select(8, GetInstanceInfo())
+            for _, v in pairs(TJ.FBinfo) do
+                if v.ID == instanceID then return true end
+            end
+            return false
+        end
         TJ.RegisterEvent("PLAYER_ENTERING_WORLD", function()
             if TuanJian.options['advancedCombatLogging'] == 1 and TuanJian.options[name] == 1 then
                 if CheckOtherAddon() then return end
                 After(2, function()
-                    local name, instanceType, difficultyID, difficultyName, maxPlayers,
-                    dynamicDifficulty, isDynamic, instanceID, instanceGroupSize, LfgDungeonID = GetInstanceInfo()
-                    local yes
-                    for _, v in pairs(TJ.FBinfo) do
-                        if v.ID == instanceID then
-                            yes = true
-                            break
-                        end
-                    end
-                    if yes and IsInInstance() then
+                    if ShouldLogCombat() then
                         LoggingCombat(true)
                         ns.SendSystemMessage(L["战斗日志已自动开启。"])
                         -- COMBATLOGENABLED COMBATLOGDISABLED

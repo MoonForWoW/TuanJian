@@ -4,7 +4,7 @@
 ## IconTexture: Interface\AddOns\TuanJian\Media\icon\icon.png
 ## Author: 苍穹之霜
 ## SavedVariables: TuanJian
-## Version: 2.3.8
+## Version: 2.3.9
 ## X-BiaoGe-Addon-ID: TuanJian
 
 Templates.xml
