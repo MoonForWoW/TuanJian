@@ -236,6 +236,7 @@ local lists = {
         talentIndex = 2,
         role = "TANK",
         { "合剂", L["互斥"], 13510, 13512, 13513 },
+        meleeStatElixirs,
         holyDamage,
         mana,
         staminaFood,

@@ -28,6 +28,7 @@ TJ.Init(function()
     TuanJian[FB] = TuanJian[FB] or {}
     TuanJian[FB][bossIndex] = TuanJian[FB][bossIndex] or {}
 
+    local soulstoneTitle
     -- 灵魂石
     do
         local function AutoFuc(title)
@@ -45,12 +46,34 @@ TJ.Init(function()
             end
         end
         local text = L["绑定坦克。"]
-        local f = TJ.CreateTitle(FB, bossIndex, AutoFuc, "inv_misc_orb_04", L["灵魂石"],
+        soulstoneTitle = TJ.CreateTitle(FB, bossIndex, AutoFuc, "inv_misc_orb_04", L["灵魂石"],
             text, nil, updateFuc, nil, nil,
             nil, 3)
-        f:ClearAllPoints()
-        f:SetPoint("TOPLEFT", TJ.MainFrame, "TOPLEFT", 20, -50)
     end
+
+    -- 保留任务的存档索引，只调整显示顺序。
+    soulstoneTitle:ClearAllPoints()
+    local topTitle = soulstoneTitle
+    if TJ.IsForever then
+        local function CreateCurse(name, spellID, order, text)
+            local function AutoFuc(title)
+                local warlock = TJ.SortRaidRosterInfo(title.classTbl, nil, true)[order]
+                if warlock then
+                    TJ.SetEditText(warlock, title)
+                end
+            end
+            local icon = C_Spell.GetSpellTexture(spellID) or "INV_Misc_QuestionMark"
+            local title = TJ.CreateTitle(FB, bossIndex, AutoFuc, icon, name,
+                text, { "WARLOCK" }, nil, nil, nil, true)
+            TJ.CreateEdit(FB, bossIndex, "")
+            return title
+        end
+        topTitle = CreateCurse(L["元素诅咒"], 1311680, 1, L["安排一个术士。"])
+        local recklessness = CreateCurse(L["鲁莽诅咒"], 704, 2, L["安排另一个术士。"])
+        topTitle:ClearAllPoints()
+        soulstoneTitle:SetPoint("TOPLEFT", recklessness, "BOTTOMLEFT", 0, -25)
+    end
+    topTitle:SetPoint("TOPLEFT", TJ.MainFrame, "TOPLEFT", 20, -50)
 
     -- 重置
     do

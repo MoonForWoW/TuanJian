@@ -156,6 +156,7 @@ TJ.Init(function()
         TJ.InitThanksPage()
         if TJ.IsForever then
             TJ.suppliesMainFrame = TJ.CreateSuppliesPage()
+            TJ.dispelPage = TJ.CreateDispelPage()
         end
 
         -- 更新日记窗口
@@ -318,6 +319,7 @@ TJ.Init(function()
         TJ.equipMainFrameTabNum = 9
         TJ.thanksMainFrameTabNum = 10
         TJ.suppliesMainFrameTabNum = 11
+        TJ.dispelPageTabNum = 12
 
         local r, g, b = GetClassRGB(nil, "player")
         local blackup = CreateColor(.3, .3, .3, .7)
@@ -381,7 +383,7 @@ TJ.Init(function()
                 edgeSize = 1,
             })
             bt:SetBackdropBorderColor(GetClassRGB(nil, "player", TJ.borderAlpha))
-            bt:SetSize(width or 60, 28)
+            bt:SetSize(width or (TJ.IsForever and 55 or 60), 28)
             if #TJ.tabButtons == 0 then
                 bt:SetPoint("TOPLEFT", TJ.MainFrame, "BOTTOMLEFT", 20, 1)
             else
@@ -418,6 +420,9 @@ TJ.Init(function()
         if TJ.canUseTips then
             local bt = TJ.Create_TabButton(TJ.raidMainFrameTabNum, L["战术"], TJ.raidMainFrame)
         end
+        if TJ.IsForever then
+            TJ.Create_TabButton(TJ.dispelPageTabNum, L["驱散"], TJ.dispelPage)
+        end
         if not TJ.IsForever then
             local bt = TJ.Create_TabButton(TJ.raidTargetMainFrameTabNum, L["锁标"], TJ.raidTargetMainFrame)
             local bt = TJ.Create_TabButton(TJ.tjMainFrameTabNum, TJ.IsTBC and L["个减"] or L["团减"], TJ.tjMainFrame)
@@ -427,7 +432,7 @@ TJ.Init(function()
             local bt = TJ.Create_TabButton(TJ.gjMainFrameTabNum, L["个减"], TJ.gjMainFrame)
         end
         if TJ.IsForever or TJ.IsWLK then
-            local bt = TJ.Create_TabButton(TJ.ssMainFrameTabNum, L["灵魂石"], TJ.ssMainFrame)
+            local bt = TJ.Create_TabButton(TJ.ssMainFrameTabNum, TJ.IsForever and L["术士"] or L["灵魂石"], TJ.ssMainFrame)
             local bt = TJ.Create_TabButton(TJ.buffMainFrameTabNum, L["BUFF"], TJ.buffMainFrame)
         end
         if TJ.IsForever then
@@ -1044,7 +1049,9 @@ TJ.Init(function()
                 elseif TJ.tjMainFrame:IsVisible() then
                     tinsert(tbl, 1, { L["——通报团减安排——"] })
                 elseif TJ.ssMainFrame:IsVisible() then
-                    tinsert(tbl, 1, { L["——通报灵魂石任务——"] })
+                    tinsert(tbl, 1, { TJ.IsForever and L["——通报术士任务——"] or L["——通报灵魂石任务——"] })
+                elseif TJ.dispelPage and TJ.dispelPage:IsVisible() then
+                    tinsert(tbl, 1, { L["——通报驱散任务——"] })
                 elseif TJ.dpsMainFrame:IsVisible() then
                     tinsert(tbl, 1, { L["——通报增伤安排——"] })
                 elseif TJ.buffMainFrame:IsVisible() then
@@ -1086,6 +1093,8 @@ TJ.Init(function()
                 self:SetParent(parent)
                 if parent == TJ.buffMainFrame then
                     self.GetAllQuestText = TJ.GetAllQuestText_Buff
+                elseif parent == TJ.dispelPage then
+                    self.GetAllQuestText = TJ.dispelPage.GetMessages
                 else
                     self.GetAllQuestText = TJ.GetAllQuestText
                 end
@@ -1161,6 +1170,8 @@ TJ.Init(function()
             TJ.PlaySound(1)
             if TJ.buffMainFrame:IsVisible() then
                 TJ.SetAutoChoose_Buff()
+            elseif TJ.dispelPage and TJ.dispelPage:IsVisible() then
+                TJ.dispelPage.Fill()
             elseif TJ.raidTargetMainFrame:IsVisible() then
                 TJ.raidTargetMainFrame.SetAutoChoose()
             elseif TJ.tjMainFrame:IsVisible() and TJ.IsMOP then
@@ -1187,7 +1198,7 @@ TJ.Init(function()
                 end
             end
 
-            if TJ.buffMainFrame:IsVisible() then
+            if TJ.buffMainFrame:IsVisible() or (TJ.dispelPage and TJ.dispelPage:IsVisible()) then
                 GameTooltip:Show()
                 return
             elseif TJ.raidTargetMainFrame:IsVisible() then
@@ -1869,6 +1880,7 @@ TJ.Init(function()
             GetMemberItemInfo(name, unit, guid, { TJ.UpdateEquipFrame, TJ.UpdateRaidMemberFrame })
             if not specIndex then return end
             UpdateEditTalent(name, specIndex)
+            if TJ.dispelPage and TJ.dispelPage:IsVisible() then TJ.dispelPage.Refresh() end
             UpdateTargetCombatRole(unit, guid, name, specIndex)
             if TJ.talentButton.isOnEnter then
                 TJ.talentButton:ShowRaidMember()
@@ -2076,6 +2088,7 @@ do
                 if TJ.ClearSS then
                     TJ.ClearSS()
                 end
+                if TJ.dispelPage then TJ.dispelPage.Reset() end
                 if TJ.ClearDPS then
                     TJ.ClearDPS()
                 end
@@ -2101,6 +2114,7 @@ do
                 if TJ.UpdateEditIcon_Buff then
                     TJ.UpdateEditIcon_Buff()
                 end
+                if TJ.dispelPage and TJ.dispelPage:IsVisible() then TJ.dispelPage.Refresh() end
                 TJ.UpdateEditIcon_Board()
                 TJ.UpdateEditIcon_RaidTarget()
                 TJ.UpdateSpecialEdit()

@@ -317,6 +317,17 @@ function TJ.InitOptions()
         TJ.options["button" .. name] = f
         h = h + 30
     end
+    if TJ.IsForever then
+        local name = "readyCheckFlask"
+        TJ.options[name .. "reset"] = 0
+        TuanJian.options[name] = TuanJian.options[name] or TJ.options[name .. "reset"]
+        local title = L["就位确认时密语提醒补合剂（需要你是团长）"]
+        O.CreateCheckButton(name, AddTexture('QUEST') .. title, optionFrame, 30, height - h, {
+            title,
+            L["就位确认时密语提醒缺少合剂的团员补合剂。"],
+        })
+        h = h + 30
+    end
     -- 发送补BUFF提醒
     if TJ.IsWLK then
         local name = "sendTips"
@@ -447,6 +458,42 @@ function TJ.InitOptions()
 
         local GetLootMethod = GetLootMethod or C_PartyInfo.GetLootMethod
         local SetLootMethod = SetLootMethod or C_PartyInfo.SetLootMethod
+        local function InOnyxia()
+            return TJ.IsForever and select(8, GetInstanceInfo()) == TJ.FBinfo.OLforever.ID
+        end
+        local function ApplyLootThreshold()
+            if not IsInRaid(1) or not UnitIsGroupLeader("player")
+                or TuanJian.options.lootMasterlooter ~= 1 or GetLootMethod() ~= 2 then
+                return
+            end
+            local inOnyxia = InOnyxia()
+            local threshold = inOnyxia and 2 or TuanJian.options.lootThreshold
+            if GetLootThreshold() ~= threshold then
+                SetLootThreshold(threshold)
+                if inOnyxia then
+                    After(0.5, function()
+                        if InOnyxia() and GetLootThreshold() == threshold then
+                            SendSystemMessage(L["已自动将分配阈值改为优秀。"])
+                        end
+                    end)
+                end
+            end
+        end
+        local function ScheduleLootThreshold()
+            local inside = InOnyxia()
+            local function ApplyIfStillInZone()
+                if inside == InOnyxia() then
+                    ApplyLootThreshold()
+                end
+            end
+            After(1, ApplyIfStillInZone)
+            After(3, ApplyIfStillInZone)
+        end
+        if TJ.IsForever then
+            TJ.RegisterEvent("PLAYER_ENTERING_WORLD", function()
+                if InOnyxia() then ScheduleLootThreshold() end
+            end)
+        end
         local done
         TJ.RegisterEvent("GROUP_ROSTER_UPDATE", function(self, event, ...)
             After(0.5, function()
@@ -456,16 +503,7 @@ function TJ.InitOptions()
                         done = true
                         SendSystemMessage(L["已自动切为队长分配。"])
                         SetLootMethod(2, "player")
-                        After(1, function()
-                            if GetLootThreshold() ~= TuanJian.options.lootThreshold then
-                                SetLootThreshold(TuanJian.options.lootThreshold)
-                            end
-                        end)
-                        After(3, function()
-                            if GetLootThreshold() ~= TuanJian.options.lootThreshold then
-                                SetLootThreshold(TuanJian.options.lootThreshold)
-                            end
-                        end)
+                        ScheduleLootThreshold()
                     end
                 else
                     done = nil
@@ -542,6 +580,14 @@ function TJ.InitOptions()
             if VMRT and VMRT.Logging and VMRT.Logging.enabled then
                 return "MRT"
             end
+            -- BigWigs 的开怪倒数模块按需加载，直接检查当前配置。
+            local db = BigWigsLoader and BigWigsLoader.db
+            local namespaces = db and db.sv and db.sv.namespaces
+            local pull = namespaces and namespaces.BigWigs_Plugins_Pull
+            local profile = pull and pull.profiles and db.GetCurrentProfile and pull.profiles[db:GetCurrentProfile()]
+            if profile and profile.combatLog then
+                return "BigWigs"
+            end
         end
         local function ShouldLogCombat()
             local inInstance, instanceType = IsInInstance()
@@ -556,8 +602,8 @@ function TJ.InitOptions()
         end
         TJ.RegisterEvent("PLAYER_ENTERING_WORLD", function()
             if TuanJian.options['advancedCombatLogging'] == 1 and TuanJian.options[name] == 1 then
-                if CheckOtherAddon() then return end
                 After(2, function()
+                    if CheckOtherAddon() then return end
                     if ShouldLogCombat() then
                         LoggingCombat(true)
                         ns.SendSystemMessage(L["战斗日志已自动开启。"])
@@ -661,7 +707,7 @@ function TJ.InitOptions()
             elseif BNGetNumFriendGameAccounts and BNGetFriendGameAccountInfo then
                 for i = 1, BNGetNumFriendGameAccounts(friendIndex) do
                     local focus, character, client, _, _, faction, _, _, _, _, _, _, _, _, _, gameID,
-                        _, _, _, _, project = BNGetFriendGameAccountInfo(friendIndex, i)
+                    _, _, _, _, project = BNGetFriendGameAccountInfo(friendIndex, i)
                     if gameID and character and client == BNET_CLIENT_WOW and faction == playerFaction
                         and (not project or project == WOW_PROJECT_ID) then
                         if focus then return gameID end

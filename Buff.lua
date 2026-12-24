@@ -24,6 +24,7 @@ local logo = AddonName .. ': '
 local buffTbl
 local EXPIRE_TIME = 60 * 3
 local foreverFoodName
+local soulstoneIDs = { [20707] = true, [20762] = true, [20763] = true, [20764] = true, [20765] = true }
 
 local function IsSecret(value)
     return issecretvalue and issecretvalue(value)
@@ -39,13 +40,14 @@ local function ForeverPauseReason()
 end
 
 -- nil表示不可查询；未知光环不能被当作缺失，时间受限时仅确认存在。
-local function ScanForeverAuras(unit)
-    if ForeverPauseReason() then return end
-    local connected, visible = UnitIsConnected(unit), UnitIsVisible(unit)
-    if IsSecret(connected) or IsSecret(visible) or not connected or not visible then return end
+-- 调用方在整批扫描前检查暂停状态。每个成员独占一个可复用的扫描表。
+local function ScanForeverAuras(unit, now, result, elixirIDs)
+    local connected = UnitIsConnected(unit)
+    if IsSecret(connected) or not connected then return end
     if not (C_UnitAuras and C_UnitAuras.GetAuraDataByIndex) then return end
-    local result = { spells = {}, complete = false }
-    local now = GetTime()
+    wipe(result.spells)
+    result.complete, result.opaque, result.unknownName = false, nil, nil
+    result.soulstoneExpiration, result.elixirState = nil, nil
     for index = 1, 255 do
         local ok, aura = pcall(C_UnitAuras.GetAuraDataByIndex, unit, index, "HELPFUL")
         if not ok or IsSecret(aura) then return end
@@ -58,6 +60,9 @@ local function ScanForeverAuras(unit)
             result.opaque = true
         else
             local duration, expiration = aura.duration, aura.expirationTime
+            if soulstoneIDs[spellID] and not IsSecret(expiration) and type(expiration) == "number" and expiration > 0 then
+                result.soulstoneExpiration = expiration
+            end
             local state = "present"
             if IsSecret(duration) or IsSecret(expiration) then
                 state = "timeUnknown"
@@ -77,28 +82,57 @@ local function ScanForeverAuras(unit)
             end
             local old = result.spells[spellID]
             if not old or old == "expiring" or state == "present" then result.spells[spellID] = state end
+            -- 保留各药剂明细供鼠标提示使用，统计时直接读取优先级最高的状态。
+            if elixirIDs and elixirIDs[spellID] then
+                local best = result.elixirState
+                if not best or best == "expiring" or state == "present" then result.elixirState = state end
+            end
         end
     end
     return result
 end
 
-local function GetForeverBuffState(scan, info)
+-- 每轮按规则记录受限的法术，已读到的光环仍以实际状态为准。
+local function HasRestrictedAura(scan, info, cache)
+    if not (C_Secrets and C_Secrets.ShouldSpellAuraBeSecret) then return false end
+    local ids = cache[info]
+    if ids == nil then
+        ids = false
+        for spellID in pairs(info.id) do
+            local ok, restricted = pcall(C_Secrets.ShouldSpellAuraBeSecret, spellID)
+            if not ok or IsSecret(restricted) or restricted then
+                ids = ids or {}
+                ids[#ids + 1] = spellID
+            end
+        end
+        cache[info] = ids
+    end
+    if ids then
+        for _, id in ipairs(ids) do
+            if not scan.spells[id] then return true end
+        end
+    end
+    return false
+end
+
+local function GetForeverBuffState(scan, info, cache)
     if not scan then return "unknown" end
     local expiring, timeUnknown
-    local unknown = not scan.complete or (info.matchConsumableName and scan.unknownName)
-    for spellID in pairs(info.id) do
-        local state = scan.spells[spellID]
-        if info.ignoreExpiration and state then return "present" end
-        if state == "present" then return "present" end
-        if state == "timeUnknown" then timeUnknown = true end
-        if state == "expiring" then expiring = true end
-        if not state and C_Secrets and C_Secrets.ShouldSpellAuraBeSecret then
-            local ok, restricted = pcall(C_Secrets.ShouldSpellAuraBeSecret, spellID)
-            if not ok or IsSecret(restricted) or restricted then unknown = true end
+    if info.monitorKey == "elixir" then
+        local state = scan.elixirState
+        if state == "present" or state == "timeUnknown" then return state end
+        expiring = state == "expiring"
+    else
+        for spellID in pairs(info.id) do
+            local state = scan.spells[spellID]
+            if state == "present" or (info.ignoreExpiration and state) then return "present" end
+            if state == "timeUnknown" then timeUnknown = true end
+            if state == "expiring" then expiring = true end
         end
     end
     if timeUnknown then return "timeUnknown" end
-    if unknown then return "unknown" end
+    if not scan.complete or (info.matchConsumableName and scan.unknownName)
+        or HasRestrictedAura(scan, info, cache) then return "unknown" end
     return expiring and "expiring" or "missing"
 end
 
@@ -541,7 +575,7 @@ TJ.Init(function()
                 SetEditTextFormNum(paladins[1], 3) -- ??
             end
             if paladins[2] then
-                SetEditTextFormNum(paladins[2], 2) -- ??
+                SetEditTextFormNum(paladins[2], 2)                -- ??
                 SetEditTextFormNum(paladins[3] or paladins[2], 4) -- ??
             end
         else
@@ -818,6 +852,7 @@ TJ.Init(function()
         monitorSaved.disabledPersonalClasses = monitorSaved.disabledPersonalClasses or {}
     end
     local rows = {}
+    local soulstoneRow
     local clickCD = {}
     local broadcastCD
     local missingWhisperCD = {}
@@ -1479,8 +1514,15 @@ TJ.Init(function()
         GameTooltip:AddLine("    " .. member.point .. TJ.GetIconFormName(member.name) .. (suffix or ""), r, g, b)
     end
 
-    local function GetConsumableSuffix(info, member)
-        if not info.showConsumables or not member.scan then return end
+    local function GetMonitorMemberSuffix(info, member)
+        if not member.scan then return end
+        if info.monitorKey == "soulstone" then
+            local expiration = member.scan.soulstoneExpiration
+            if not expiration then return "  |cffaaaaaa--:--|r" end
+            local remaining = math.max(0, math.ceil(expiration - GetTime()))
+            return format("  |cffffffff%02d:%02d|r", math.floor(remaining / 60), remaining % 60)
+        end
+        if not info.showConsumables then return end
         local names = {}
         for spellID, label in pairs(info.id) do
             local state = member.scan.spells[spellID]
@@ -1524,13 +1566,13 @@ TJ.Init(function()
             if (self.buffInfo.showConsumables or self.buffInfo.holdersOnly) and #self.used > 0 then
                 GameTooltip:AddLine(L["已有："], .2, 1, .2)
                 for _, member in ipairs(self.used) do
-                    AddMonitorMemberLine(member, GetConsumableSuffix(self.buffInfo, member))
+                    AddMonitorMemberLine(member, GetMonitorMemberSuffix(self.buffInfo, member))
                 end
             end
             if #self.unknown > 0 then
-                GameTooltip:AddLine(L["未知（离线、不可见或数据受限）："], .7, .7, .7, true)
+                GameTooltip:AddLine(L["未知（离线或数据受限）："], .7, .7, .7, true)
                 for _, member in ipairs(self.unknown) do
-                    AddMonitorMemberLine(member, GetConsumableSuffix(self.buffInfo, member))
+                    AddMonitorMemberLine(member, GetMonitorMemberSuffix(self.buffInfo, member))
                 end
             end
             if self.timeUnknown and self.timeUnknown > 0 then
@@ -1561,7 +1603,7 @@ TJ.Init(function()
                 (self.buffInfo.ignoreExpiration and L["缺少："] or L["缺少（含不足%s分钟）："]:format(floor(EXPIRE_TIME / 60)))
             GameTooltip:AddLine(missingTitle, 1, .2, .2)
             for _, v in ipairs(self.missing) do
-                local suffix = GetConsumableSuffix(self.buffInfo, v)
+                local suffix = GetMonitorMemberSuffix(self.buffInfo, v)
                 if v.expected and v.expected ~= "" then
                     suffix = L["："] .. v.expected
                 end
@@ -1606,8 +1648,14 @@ TJ.Init(function()
     end)
     if TJ.IsForever then
         local foodInfo = {
-            id = {}, monitorDisplayID = 19705, monitorKey = "food", shortName = L["食物"],
-            matchConsumableName = true, noBroadcast = true, noWhisper = true, whisperMissing = true,
+            id = {},
+            monitorDisplayID = 19705,
+            monitorKey = "food",
+            shortName = L["食物"],
+            matchConsumableName = true,
+            noBroadcast = true,
+            noWhisper = true,
+            whisperMissing = true,
         }
         for _, id in ipairs({ 19705, 19706, 19708, 19709, 19710, 19711, 24799, 18192, 18194, 22730,
             25661, 18141, 18125, 18222, 24870, 25694, 25941 }) do
@@ -1626,24 +1674,88 @@ TJ.Init(function()
                 [1293742] = L["自然精确合剂"],
                 [1293743] = L["自然迅捷合剂"],
             },
-            monitorDisplayID = 17626, monitorKey = "flask", shortName = L["合剂"],
+            monitorDisplayID = 17626,
+            monitorKey = "flask",
+            shortName = L["合剂"],
             showConsumables = true,
-            noBroadcast = true, noWhisper = true, whisperMissing = true,
+            noBroadcast = true,
+            noWhisper = true,
+            whisperMissing = true,
         }
+        local disableLink = "addon:" .. AddonName .. ":disableReadyCheckFlask"
+        EventRegistry:RegisterCallback("SetItemRef", function(_, link)
+            if IsSecret(link) or link ~= disableLink or TuanJian.options.readyCheckFlask ~= 1 then return end
+            TuanJian.options.readyCheckFlask = 0
+            local button = TJ.options.buttonreadyCheckFlask
+            if button then button:SetChecked(false) end
+            SendSystemMessage(L["已禁用就位确认合剂提醒。"])
+        end, flaskInfo)
+
+        local nextFlaskReminder = 0
+        TJ.RegisterEvent("READY_CHECK", function()
+            if TuanJian.options.readyCheckFlask ~= 1 or GetTime() < nextFlaskReminder or not IsInRaid(1) or
+                not UnitIsGroupLeader("player", 1) or ForeverPauseReason() then
+                return
+            end
+
+            local missing, restrictions = {}, {}
+            local now, scratch = GetTime(), { spells = {} }
+            for index = 1, GetNumGroupMembers(1) do
+                local unit = "raid" .. index
+                local dead = UnitIsDeadOrGhost(unit)
+                local assistant = GetPartyAssignment("MAINASSIST", unit)
+                if not IsSecret(dead) and not IsSecret(assistant) and not dead and not assistant
+                    and GetForeverBuffState(ScanForeverAuras(unit, now, scratch), flaskInfo, restrictions) == "missing" then
+                    local name = TJ.GN(unit)
+                    if not IsSecret(name) and name then
+                        tinsert(missing, name)
+                    end
+                end
+            end
+            if #missing >= 9 then
+                SendSystemMessage(format(L["有%d人缺少合剂，人数太多，无法密语。"], #missing))
+                return
+            end
+            if #missing == 0 then return end
+            nextFlaskReminder = GetTime() + 10
+            if #missing > 1 or missing[1] ~= TJ.myName then
+                SendSystemMessage(L["正在发送合剂提醒。"] .. " |cff00ccff|H" .. disableLink .. "|h[" .. L["禁用此提醒"] .. "]|h|r")
+            end
+            local message = format(L["你缺少%s，请及时补充。"], flaskInfo.shortName)
+            for _, name in ipairs(missing) do
+                if name == TJ.myName then
+                    SendSystemMessage(message)
+                else
+                    SendChatMessage(message, "WHISPER", nil, TJ.GFN(name))
+                end
+            end
+        end)
     end
     tinsert(monitorEntries, { buffInfo = flaskInfo })
     if TJ.IsForever then
         local elixirInfo = {
-            id = ns.ForeverElixirSpells, monitorDisplayID = 17538, monitorKey = "elixir", shortName = L["药剂"],
+            id = ns.ForeverElixirSpells,
+            monitorDisplayID = 17538,
+            monitorKey = "elixir",
+            shortName = L["药剂"],
             showConsumables = true,
-            noBroadcast = true, noWhisper = true, whisperMissing = true,
+            noBroadcast = true,
+            noWhisper = true,
+            whisperMissing = true,
         }
         tinsert(monitorEntries, { buffInfo = elixirInfo })
-        tinsert(monitorEntries, { buffInfo = {
-            id = { [20707] = true, [20762] = true, [20763] = true, [20764] = true, [20765] = true },
-            monitorDisplayID = 20707, monitorKey = "soulstone", shortName = L["灵魂"],
-            holdersOnly = true, ignoreExpiration = true, noBroadcast = true, noWhisper = true,
-        } })
+        tinsert(monitorEntries, {
+            buffInfo = {
+                id = soulstoneIDs,
+                monitorDisplayID = 20707,
+                monitorKey = "soulstone",
+                shortName = L["灵魂"],
+                holdersOnly = true,
+                ignoreExpiration = true,
+                noBroadcast = true,
+                noWhisper = true,
+            }
+        })
     else
         tinsert(monitorEntries, { buffInfo = personalBuffInfo })
     end
@@ -1664,6 +1776,7 @@ TJ.Init(function()
         row.buffIndex = buffIndex
         row.buffInfo = buffInfo
         row.monitorKey = tostring(buffInfo.monitorKey or buffInfo.displayID or buffInfo.monitorDisplayID)
+        if row.monitorKey == "soulstone" then soulstoneRow = row end
         row.name = buffInfo.shortName or buffInfo.tipKey
         if buffInfo.monitorDisplayID then
             row.buffLink = C_Spell.GetSpellLink(buffInfo.monitorDisplayID)
@@ -1709,6 +1822,7 @@ TJ.Init(function()
         row.count = row.bar:CreateFontString(nil, "OVERLAY")
         row.count:SetPoint("RIGHT", row.bar, "RIGHT", -3, 0)
         row.count:SetFont(BIAOGE_TEXT_FONT, 13, "OUTLINE")
+        if TJ.IsForever then row.count:SetText("--") end
         row:SetScript("OnMouseDown", function(self, button)
             if button == "LeftButton" and IsShiftKeyDown() then
                 self.isDraggingMonitor = true
@@ -1973,27 +2087,24 @@ TJ.Init(function()
     end
 
     local function GetPersonalBuffText(rule)
+        if rule.cachedText then return rule.cachedText end
         local spellID = rule.displayID
         local icon = C_Spell.GetSpellTexture(spellID)
         local text = rule.expectedText or C_Spell.GetSpellLink(spellID) or C_Spell.GetSpellName(spellID) or ""
-        return AddTexture(icon) .. text
+        local result = AddTexture(icon) .. text
+        if TJ.IsForever and icon and text ~= "" then rule.cachedText = result end
+        return result
     end
 
-    RefreshForeverMonitor = function()
-        local reason = ForeverPauseReason()
-        foreverPaused = reason ~= nil
-        if reason then
-            foreverStatus = reason .. L[foreverHasSnapshot and "，显示上次检查结果" or "，暂无数据"]
-            if not foreverHasSnapshot then
-                for _, row in ipairs(rows) do row.count:SetText("--") end
-            end
-            return false
-        end
-        if monitorSaved.show ~= 1 or not IsInRaid(1) then return false end
-        foreverFoodName = C_Spell.GetSpellName(19705) or L["进食充分"]
-        local members = {}
-        local raidPoint = TJ.GetRaidPoint()
+    local foreverMembers, groupCounts, restrictions = {}, {}, {}
+    local function ScanForeverMembers(now, elixirIDs)
+        local count = 0
+        wipe(groupCounts)
         for _, roster in ipairs(TJ.raidRosterInfo) do
+            -- 小队序号包含死亡和主助理，与 GetRaidPoint 保持一致。
+            local group = roster.subgroup
+            local position = (groupCounts[group] or 0) + 1
+            groupCounts[group] = position
             local index = TJ.raidRosterName[roster.name]
             local unit = index and ("raid" .. index)
             local guid = unit and UnitGUID(unit)
@@ -2005,60 +2116,96 @@ TJ.Init(function()
                 unitStateUnknown = IsSecret(dead) or IsSecret(assistant)
             end
             if unitStateUnknown or (not dead and not assistant) then
-                tinsert(members, {
-                    name = roster.name,
-                    class = roster.class,
-                    rosterInfo = roster,
-                    point = (raidPoint[roster.name] or "?-") .. " ",
-                    scan = not unitStateUnknown and ScanForeverAuras(unit) or nil,
-                })
+                count = count + 1
+                local member = foreverMembers[count]
+                if not member then
+                    member = { scratch = { spells = {} }, personalMissing = {} }
+                    foreverMembers[count] = member
+                end
+                member.name, member.class, member.rosterInfo = roster.name, roster.class, roster
+                if member.group ~= group or member.position ~= position then
+                    member.group, member.position = group, position
+                    member.point = group .. "-" .. position .. " "
+                end
+                member.scan = not unitStateUnknown and ScanForeverAuras(unit, now, member.scratch, elixirIDs) or nil
             end
         end
-        for _, row in ipairs(rows) do
-            wipe(row.missing)
-            wipe(row.unknown)
-            wipe(row.used)
-            local holdersOnly = row.buffInfo.holdersOnly
-            row.has, row.total, row.timeUnknown = 0, 0, 0
-            row.isActive = true
-            for _, member in ipairs(members) do
-                local rule = row.buffInfo
-                if rule.countMode == "personalBuff" then
-                    rule = GetPersonalBuffRule(member.rosterInfo)
-                end
-                if rule and ShouldCountMember(rule, member.rosterInfo) then
-                    row.total = row.total + 1
-                    local state = GetForeverBuffState(member.scan, rule)
-                    if state == "present" or state == "timeUnknown" then
-                        row.has = row.has + 1
-                        if rule.showConsumables or holdersOnly then tinsert(row.used, member) end
-                        if state == "timeUnknown" then row.timeUnknown = row.timeUnknown + 1 end
-                    elseif state == "unknown" and not holdersOnly then
-                        tinsert(row.unknown, member)
-                    elseif rule.showConsumables then
-                        tinsert(row.missing, member)
-                    elseif not holdersOnly then
-                        tinsert(row.missing, {
-                            name = member.name,
-                            class = member.class,
-                            point = member.point,
-                            expected = row.buffInfo.countMode == "personalBuff" and GetPersonalBuffText(rule) or nil,
-                        })
-                    end
+        for i = #foreverMembers, count + 1, -1 do foreverMembers[i] = nil end
+    end
+
+    local function UpdateForeverRow(row)
+        local info = row.buffInfo
+        local holdersOnly = info.holdersOnly
+        local personal = info.countMode == "personalBuff"
+        local has, total, timeUnknown = 0, 0, 0
+        for _, member in ipairs(foreverMembers) do
+            local rule = info
+            if personal then rule = GetPersonalBuffRule(member.rosterInfo) end
+            if rule and ShouldCountMember(rule, member.rosterInfo) then
+                total = total + 1
+                local state = GetForeverBuffState(member.scan, rule, restrictions)
+                if state == "present" or state == "timeUnknown" then
+                    has = has + 1
+                    if rule.showConsumables or holdersOnly then tinsert(row.used, member) end
+                    if state == "timeUnknown" then timeUnknown = timeUnknown + 1 end
+                elseif state == "unknown" then
+                    if not holdersOnly then tinsert(row.unknown, member) end
+                elseif personal then
+                    local missing = member.personalMissing
+                    missing.name, missing.class, missing.point = member.name, member.class, member.point
+                    missing.expected = GetPersonalBuffText(rule)
+                    tinsert(row.missing, missing)
+                elseif not holdersOnly then
+                    tinsert(row.missing, member)
                 end
             end
-            row.count:SetText(holdersOnly and tostring(row.has) or row.has .. "/" .. row.total)
-            row.bar:SetMinMaxValues(0, max(1, holdersOnly and row.has or row.total))
-            row.bar:SetValue(row.has)
-            if row.total == 0 or (holdersOnly and row.has == 0) then
+        end
+        row.timeUnknown = timeUnknown
+        local empty = total == 0 or (holdersOnly and has == 0)
+        local color = empty and "gray" or (#row.missing > 0 or #row.unknown > 0) and "yellow" or "green"
+        if row.has ~= has or row.total ~= total then
+            row.has, row.total = has, total
+            row.count:SetText(holdersOnly and tostring(has) or has .. "/" .. total)
+            row.bar:SetMinMaxValues(0, max(1, holdersOnly and has or total))
+            row.bar:SetValue(has)
+        end
+        if row.lastColor ~= color then
+            row.lastColor = color
+            if empty then
                 row.bar:SetStatusBarColor(.35, .35, .35, .6)
                 row.count:SetTextColor(.7, .7, .7)
-            elseif #row.missing > 0 or #row.unknown > 0 then
-                row.bar:SetStatusBarColor(1, 1, 0, .6)
-                row.count:SetTextColor(1, 1, 1)
             else
-                row.bar:SetStatusBarColor(0, 1, 0, .6)
+                row.bar:SetStatusBarColor(color == "yellow" and 1 or 0, 1, 0, .6)
                 row.count:SetTextColor(1, 1, 1)
+            end
+        end
+    end
+
+    RefreshForeverMonitor = function()
+        local reason = ForeverPauseReason()
+        foreverPaused = reason ~= nil
+        if reason then
+            foreverStatus = reason .. L[foreverHasSnapshot and "，显示上次检查结果" or "，暂无数据"]
+            return false
+        end
+        if monitorSaved.show ~= 1 or not IsInRaid(1) then return false end
+        foreverFoodName = foreverFoodName or C_Spell.GetSpellName(19705) or L["进食充分"]
+        wipe(restrictions)
+        local elixirIDs = monitorSaved.filters.elixir ~= 0 and ns.ForeverElixirSpells
+        ScanForeverMembers(GetTime(), elixirIDs)
+        for _, row in ipairs(rows) do
+            row.isActive = IsMonitorRowEnabled(row)
+            if row.isActive or row.has ~= nil then
+                wipe(row.missing)
+                wipe(row.unknown)
+                wipe(row.used)
+            end
+            if row.isActive then
+                UpdateForeverRow(row)
+            elseif row.has ~= nil then
+                row.has, row.total, row.timeUnknown = nil, nil, nil
+                row.count:SetText("--")
+                row.bar:SetValue(0)
             end
         end
         foreverHasSnapshot = true
@@ -2074,6 +2221,9 @@ TJ.Init(function()
         monitorFrame:Show()
         if TJ.IsForever then
             RefreshForeverMonitor()
+            if soulstoneRow and GameTooltip:IsOwned(soulstoneRow) and GameTooltip:IsShown() then
+                OnEnter(soulstoneRow)
+            end
             return
         end
         local raidPoint = TJ.GetRaidPoint()
